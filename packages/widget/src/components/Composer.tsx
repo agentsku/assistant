@@ -41,7 +41,7 @@ export function Composer({
 				aria-label={t.placeholder}
 				rows={1}
 				maxLength={2000}
-				className="max-h-32 min-h-10 flex-1 resize-none [field-sizing:content] rounded-asku border border-line bg-raised px-3 py-2 text-base sm:text-sm placeholder:text-muted focus:border-accent focus:outline-none"
+				className="max-h-32 min-h-10 flex-1 resize-none field-sizing-content rounded-asku border border-line bg-raised px-3 py-2 text-base sm:text-sm placeholder:text-muted focus:border-accent focus:outline-none"
 			/>
 			{running ? (
 				<button

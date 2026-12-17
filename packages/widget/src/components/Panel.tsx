@@ -38,7 +38,7 @@ export function Panel({
 				<div
 					aria-hidden
 					onClick={onClose}
-					className="fixed inset-0 z-[2147483001] bg-black/40 motion-safe:animate-[asku-fade_150ms_ease-out]"
+					className="fixed inset-0 z-2147483001 bg-black/40 motion-safe:animate-[asku-fade_150ms_ease-out]"
 				/>
 			)}
 			<div
@@ -46,7 +46,7 @@ export function Panel({
 				role="dialog"
 				aria-modal={mobile}
 				aria-label={title}
-				className={`fixed z-[2147483002] flex flex-col overflow-hidden bg-surface text-fg shadow-2xl shadow-black/25 ring-1 ring-line motion-safe:animate-[asku-rise_180ms_ease-out] ${frame}`}
+				className={`fixed z-2147483002 flex flex-col overflow-hidden bg-surface text-fg shadow-2xl shadow-black/25 ring-1 ring-line motion-safe:animate-[asku-rise_180ms_ease-out] ${frame}`}
 			>
 				<header className="flex items-center gap-3 border-b border-line bg-header px-4 py-3 text-fg">
 					{config.branding.logoUrl ? (

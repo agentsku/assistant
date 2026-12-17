@@ -76,7 +76,7 @@ export function ProductCardView({ product }: { product: ProductCard }) {
 					}
 				/>
 				{product.discountPct ? (
-					<span className="absolute top-2 start-2 rounded-full bg-brand text-on-brand px-2 py-0.5 text-xs font-semibold">
+					<span className="absolute top-2 inset-s-2 rounded-full bg-brand text-on-brand px-2 py-0.5 text-xs font-semibold">
 						−{product.discountPct}% {t.off}
 					</span>
 				) : null}
