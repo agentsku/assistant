@@ -1,0 +1,49 @@
+import type { SVGProps } from "react";
+
+const base = {
+	width: 20,
+	height: 20,
+	viewBox: "0 0 24 24",
+	fill: "none",
+	stroke: "currentColor",
+	strokeWidth: 2,
+	strokeLinecap: "round",
+	strokeLinejoin: "round",
+} as const;
+
+export const ChatIcon = (p: SVGProps<SVGSVGElement>) => (
+	<svg aria-hidden="true" {...base} {...p}>
+		<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z" />
+		<path d="M8.5 11h.01M12 11h.01M15.5 11h.01" />
+	</svg>
+);
+
+export const CloseIcon = (p: SVGProps<SVGSVGElement>) => (
+	<svg aria-hidden="true" {...base} {...p}>
+		<path d="M18 6 6 18M6 6l12 12" />
+	</svg>
+);
+
+export const SendIcon = (p: SVGProps<SVGSVGElement>) => (
+	<svg aria-hidden="true" {...base} {...p}>
+		<path d="M5 12h14M13 6l6 6-6 6" />
+	</svg>
+);
+
+export const StopIcon = (p: SVGProps<SVGSVGElement>) => (
+	<svg aria-hidden="true" {...base} {...p}>
+		<rect x="7" y="7" width="10" height="10" rx="1.5" />
+	</svg>
+);
+
+export const RefreshIcon = (p: SVGProps<SVGSVGElement>) => (
+	<svg aria-hidden="true" {...base} {...p}>
+		<path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" />
+	</svg>
+);
+
+export const ExternalIcon = (p: SVGProps<SVGSVGElement>) => (
+	<svg aria-hidden="true" {...base} width={14} height={14} {...p}>
+		<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
+	</svg>
+);
