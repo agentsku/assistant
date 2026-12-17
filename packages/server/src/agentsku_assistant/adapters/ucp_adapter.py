@@ -5,8 +5,11 @@ enforces the SSRF host policy, caches profiles in-process and negotiates MCP or 
 capability summary is also cached in Redis so every replica skips discovery on warm turns.
 """
 
+from contextlib import AbstractContextManager
 from typing import Any
 
+from opentelemetry import trace
+from opentelemetry.trace import Span
 from pydantic import ValidationError
 from ucp.client import UCPClient
 from ucp.core.errors import UCPError
@@ -17,6 +20,14 @@ from ..domain import keys
 from ..domain.models import CatalogQuery, Product, ProductVariant, StoreCapabilities
 from ..domain.policies import safe_https_url, same_site
 from ..ports import CachePort, PortError
+
+_tracer = trace.get_tracer(__name__)
+
+
+def _span(name: str, store: str) -> AbstractContextManager[Span]:
+    """An OpenTelemetry span for one UCP call (a no-op when tracing is off). httpx2 has no
+    OpenTelemetry instrumentation, so UCP calls are traced here."""
+    return _tracer.start_as_current_span(name, attributes={"ucp.store": store})
 
 
 def _port_error(exc: UCPError, store: str, action: str) -> PortError:
@@ -87,9 +98,14 @@ class UCPCatalogAdapter:
                 return StoreCapabilities.model_validate(cached)
             except ValidationError:
                 pass
+        down = keys.ucp_unreachable(store)
+        if await self._cache.get(down):
+            raise PortError(f"{store} discovery failed recently; retrying after a short pause")
         try:
-            session = await self._client.connect(store)
+            with _span("ucp.discovery", store):
+                session = await self._client.connect(store)
         except UCPError as exc:
+            await self._cache.set(down, True, keys.UCP_UNREACHABLE_TTL)
             raise _port_error(exc, store, "discovery") from exc
         caps = StoreCapabilities(versions=dict(session.negotiated.capabilities))
         await self._cache.set(key, caps.model_dump(), keys.UCP_PROFILE_TTL)
@@ -111,13 +127,14 @@ class UCPCatalogAdapter:
             else query.query
         )
         try:
-            session = await self._client.connect(store)
-            response = await session.search_catalog(
-                text,
-                limit=min(query.limit * 2, 20) if query.size else query.limit,
-                context=context or None,
-                filters=filters or None,
-            )
+            with _span("ucp.search", store):
+                session = await self._client.connect(store)
+                response = await session.search_catalog(
+                    text,
+                    limit=min(query.limit * 2, 20) if query.size else query.limit,
+                    context=context or None,
+                    filters=filters or None,
+                )
         except UCPError as exc:
             raise _port_error(exc, store, "search") from exc
         products = [p for item in response.data if (p := to_product(item, store))]
@@ -135,10 +152,11 @@ class UCPCatalogAdapter:
     async def lookup(self, store: str, product_id: str) -> Product | None:
         """UCP lookup_catalog for one product id."""
         try:
-            session = await self._client.connect(store)
-            response = await session.lookup_catalog_items(
-                [product_id], context=self._context or None
-            )
+            with _span("ucp.lookup", store):
+                session = await self._client.connect(store)
+                response = await session.lookup_catalog_items(
+                    [product_id], context=self._context or None
+                )
         except UCPError as exc:
             if exc.http_status == 404:
                 return None

@@ -33,6 +33,10 @@ class PortError(Exception):
         self.retryable = retryable
 
 
+class TurnLimitExceeded(PortError):
+    """A turn ran past its deadline or its token, cost or tool-call budget."""
+
+
 class CatalogPort(Protocol):
     """A UCP store's catalog."""
 
@@ -174,6 +178,19 @@ class ToolSpec:
     cites_sources: bool = False
 
 
+@dataclass(frozen=True, slots=True)
+class RunInfo:
+    """Who a turn is for, so the runtime can label, trace and correlate it.
+
+    `request_id` is unique per turn; `thread_id` is shared by every turn of a conversation.
+    """
+
+    tenant: str
+    store: str
+    thread_id: str
+    request_id: str
+
+
 @dataclass(slots=True)
 class Usage:
     """Token usage for one turn."""
@@ -196,9 +213,11 @@ class AgentRuntime(Protocol):
         message: str,
         tools: Sequence[ToolSpec],
         usage: Usage,
+        run: RunInfo,
     ) -> AsyncIterator[str]:
         """Run one turn, calling `tools` as the model asks, and yield reply text deltas.
 
-        Implementations add token counts to `usage` as the run proceeds.
+        Implementations add token counts to `usage` as the run proceeds, and raise
+        TurnLimitExceeded when the turn passes its deadline or budget.
         """
         ...

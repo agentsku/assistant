@@ -1,8 +1,8 @@
 """Composition root: the one place concrete adapters are built and wired into the core."""
 
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import AsyncExitStack
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from importlib.metadata import entry_points
 
 import httpx2
@@ -10,7 +10,7 @@ from pydantic_ai.models.google import GoogleModel
 from pydantic_ai.providers.google import GoogleProvider
 from redis.asyncio import Redis
 from ucp import LocalSigner
-from ucp.client import UCPClient, make_guarded_client
+from ucp.client import CircuitBreaker, UCPClient, make_guarded_client
 from ucp.protocol.discovery import AgentProfile
 from ucp.protocol.versions import DEFAULT_UCP_VERSION
 
@@ -19,6 +19,7 @@ from .adapters.gemini_adapter import GeminiResearchAdapter, gemini_client
 from .adapters.pydantic_ai_runtime import PydanticAIRuntime
 from .adapters.redis_adapter import RedisCache, RedisRateLimiter, RedisThreadStore
 from .adapters.support_adapter import HttpSupportAdapter
+from .adapters.telemetry import agent_instrumentation
 from .adapters.tenants import StaticTenantDirectory
 from .adapters.ucp_adapter import UCPCatalogAdapter
 from .checkout import CheckoutService
@@ -29,6 +30,8 @@ from .plugins import ENTRY_POINT_GROUP, Extensions, PluginSetup
 from .ports import TenantDirectory
 from .settings import Settings
 from .tools import Ports, default_registry
+
+type Probe = Callable[[], Awaitable[bool]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,6 +46,8 @@ class Container:
     checkout: CheckoutService
     agent_profile: dict[str, object]
     """This agent's `/.well-known/ucp` document."""
+    probes: Mapping[str, Probe] = field(default_factory=dict)
+    """Readiness checks by name, run by /v1/ready."""
 
 
 def agent_profile(settings: Settings) -> AgentProfile:
@@ -112,6 +117,7 @@ async def build(settings: Settings, stack: AsyncExitStack) -> Container:
         signer=signer,
         http=http,
         timeout=settings.ucp_timeout_seconds,
+        circuit_breaker=CircuitBreaker(failure_threshold=5, recovery_timeout_seconds=30),
     )
     ext = extensions(settings)
     context = {"address_country": settings.buyer_country} if settings.buyer_country else None
@@ -132,7 +138,15 @@ async def build(settings: Settings, stack: AsyncExitStack) -> Container:
         research = GeminiResearchAdapter(client=client, model=settings.research_model, http=http)
         model = GoogleModel(settings.agent_model, provider=GoogleProvider(client=client))
         chat = ChatService(
-            runtime=PydanticAIRuntime(model, max_requests=settings.agent_max_requests),
+            runtime=PydanticAIRuntime(
+                model,
+                max_requests=settings.agent_max_requests,
+                max_tool_calls=settings.agent_max_tool_calls,
+                max_total_tokens=settings.agent_max_total_tokens,
+                timeout_seconds=settings.turn_timeout_seconds,
+                instrumentation=agent_instrumentation(settings),
+                billing_labels=settings.gcp_project is not None,
+            ),
             registry=ext.tools,
             ports=Ports(catalog=catalog, cache=cache, research=research, support=support),
             threads=RedisThreadStore(redis),
@@ -140,6 +154,13 @@ async def build(settings: Settings, stack: AsyncExitStack) -> Container:
         )
 
     tenants = StaticTenantDirectory.from_directory(settings.agents_path)
+
+    async def redis_ready() -> bool:
+        return bool(await redis.ping())
+
+    async def agents_ready() -> bool:
+        return len(tenants) > 0
+
     return Container(
         settings=settings,
         tenants=tenants,
@@ -151,4 +172,5 @@ async def build(settings: Settings, stack: AsyncExitStack) -> Container:
             hooks=ext.hooks,
         ),
         agent_profile=agent_profile_document(profile, signer),
+        probes={"redis": redis_ready, "agents": agents_ready},
     )

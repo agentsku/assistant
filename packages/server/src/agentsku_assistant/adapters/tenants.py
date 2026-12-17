@@ -113,6 +113,10 @@ class StaticTenantDirectory:
         """Tenants from a directory of YAML agent files (see `load_agents`)."""
         return cls(load_agents(directory))
 
+    def __len__(self) -> int:
+        """The number of tenants."""
+        return len(self._by_key)
+
     async def get(self, publishable_key: str) -> MerchantConfig | None:
         """The tenant, or None."""
         return self._by_key.get(publishable_key)

@@ -3,6 +3,7 @@
 import asyncio
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack
+from datetime import timedelta
 from pathlib import Path
 
 import httpx2
@@ -12,7 +13,7 @@ from agentsku_assistant.adapters.tenants import StaticTenantDirectory
 from agentsku_assistant.api import create_app
 from agentsku_assistant.api.app import with_heartbeat
 from agentsku_assistant.checkout import CheckoutService
-from agentsku_assistant.container import Container
+from agentsku_assistant.container import Container, Probe
 from agentsku_assistant.middleware.access import AccessGuard
 from agentsku_assistant.orchestrator import ChatService
 from agentsku_assistant.ports import CheckoutTarget, PortError
@@ -59,6 +60,8 @@ def build_container(
     fail_checkout: bool = False,
     checkout_limit: int = 10,
     slow_runtime: bool = False,
+    limiter_down: bool = False,
+    probes: dict[str, Probe] | None = None,
 ) -> Container:
     catalog = FakeCatalog({"shop.example": [product()]})
     tenants = StaticTenantDirectory(
@@ -81,12 +84,28 @@ def build_container(
         settings=Settings(trusted_proxy_hops=1, sse_heartbeat_seconds=0.01),
         tenants=tenants,
         guard=AccessGuard(
-            tenants=tenants, limiter=CountingLimiter(), checkout_per_minute=checkout_limit
+            tenants=tenants,
+            limiter=DownLimiter() if limiter_down else CountingLimiter(),
+            checkout_per_minute=checkout_limit,
         ),
         chat=service if chat else None,
         checkout=CheckoutService(catalog=catalog, strategies=[LinkStrategy(fail_checkout)]),
         agent_profile={"ucp": {"version": "2026-08-25"}, "keys": []},
+        probes=probes if probes is not None else {"redis": up},
     )
+
+
+class DownLimiter:
+    async def allow(self, key: str, limit: int, window: timedelta) -> bool:
+        raise ConnectionError("redis down")
+
+
+async def up() -> bool:
+    return True
+
+
+async def broken() -> bool:
+    raise ConnectionError("redis down")
 
 
 @pytest.fixture
@@ -334,3 +353,48 @@ async def test_same_origin_config_uses_the_referer(client: httpx2.AsyncClient) -
     assert wrong.status_code == 403
     none = await client.get("/v1/config", params={"key": "pk_test_shop"})
     assert none.status_code == 403
+
+
+@pytest.mark.parametrize(
+    "client", [{"probes": {"redis": up, "agents": up}}], indirect=True, ids=["ready"]
+)
+async def test_ready_when_every_probe_passes(client: httpx2.AsyncClient) -> None:
+    response = await client.get("/v1/ready")
+    assert response.status_code == 200
+    assert response.json() == {
+        "status": "ready",
+        "checks": {"redis": True, "agents": True},
+        "chat": True,
+    }
+
+
+@pytest.mark.parametrize(
+    "client",
+    [{"probes": {"redis": broken, "agents": up}, "chat": False}],
+    indirect=True,
+    ids=["redis-down"],
+)
+async def test_not_ready_when_a_probe_fails(client: httpx2.AsyncClient) -> None:
+    response = await client.get("/v1/ready")
+    assert response.status_code == 503
+    assert response.json()["checks"] == {"redis": False, "agents": True}
+    assert response.json()["chat"] is False
+    assert (await client.get("/v1/health")).status_code == 200
+
+
+async def test_every_response_carries_a_request_id(client: httpx2.AsyncClient) -> None:
+    generated = (await client.get("/v1/health")).headers["x-request-id"]
+    assert len(generated) == 16
+    echoed = await client.get("/v1/health", headers={"X-Request-ID": "edge-1234abcd"})
+    assert echoed.headers["x-request-id"] == "edge-1234abcd"
+    unsafe = await client.get("/v1/health", headers={"X-Request-ID": "bad id\\n"})
+    assert unsafe.headers["x-request-id"] != "bad id\\n"
+
+
+@pytest.mark.parametrize("client", [{"limiter_down": True}], indirect=True, ids=["limiter-down"])
+async def test_chat_fails_closed_when_the_rate_limiter_is_down(client: httpx2.AsyncClient) -> None:
+    response = await client.post(
+        "/v1/chat/stream", json={"message": "runners"}, headers=KEY | {"Origin": ORIGIN}
+    )
+    assert response.status_code == 503
+    assert response.json()["code"] == "unavailable"

@@ -34,6 +34,11 @@ Also set `ASKU_UCP_AGENT_PROFILE_URL` to where this agent's UCP profile is publi
 `ASKU_TRUSTED_PROXY_HOPS` to the number of proxies in front of the API. Every setting is listed in the server README's
 [Configuration](../packages/server/README.md#configuration) section.
 
+For production also set `ASKU_ENVIRONMENT=production`, and to see what the assistant does,
+`ASKU_TRACING=true` with `OTEL_EXPORTER_OTLP_ENDPOINT` and `ASKU_SENTRY_DSN`. Route traffic only to
+replicas whose `/v1/ready` answers `200`; `/v1/health` (the image's `HEALTHCHECK`) only says the
+process is up, which is the right signal for restarts.
+
 ## 2. Route `/assistant/` in the reverse proxy
 
 The trailing slashes strip the `/assistant` prefix; the chat stream must not be buffered.

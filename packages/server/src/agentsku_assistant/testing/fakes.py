@@ -25,7 +25,7 @@ from ..domain.models import (
     Thread,
     Turn,
 )
-from ..ports import GroundedReviews, PortError, ToolSpec, Usage
+from ..ports import GroundedReviews, PortError, RunInfo, ToolSpec, Usage
 
 
 def product(
@@ -226,6 +226,7 @@ class ScriptedRuntime:
     seen_tools: list[str] = field(default_factory=list)
     seen_history: list[Turn] = field(default_factory=list)
     seen_instructions: str = ""
+    seen_run: RunInfo | None = None
 
     async def stream(
         self,
@@ -235,8 +236,10 @@ class ScriptedRuntime:
         message: str,
         tools: Sequence[ToolSpec],
         usage: Usage,
+        run: RunInfo,
     ) -> AsyncIterator[str]:
         """Run the script against `tools`, then yield `reply`."""
+        self.seen_run = run
         self.seen_tools = [t.name for t in tools]
         self.seen_history = list(history)
         self.seen_instructions = instructions

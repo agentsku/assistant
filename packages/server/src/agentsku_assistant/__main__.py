@@ -1,11 +1,13 @@
 """Run the API: `agentsku-assistant` or `python -m agentsku_assistant`."""
 
+import atexit
 import logging
 import os
 from contextlib import AsyncExitStack
 
 import uvicorn
 
+from .adapters.telemetry import configure_errors, configure_tracing
 from .api import create_app
 from .container import Container, build
 from .settings import get_settings
@@ -18,6 +20,10 @@ async def _factory(stack: AsyncExitStack) -> Container:
 
 app = create_app(_factory)
 """The ASGI app, for `uvicorn agentsku_assistant.__main__:app`."""
+
+configure_errors(get_settings())
+if (provider := configure_tracing(get_settings(), app)) is not None:
+    atexit.register(provider.shutdown)
 
 
 def main() -> None:

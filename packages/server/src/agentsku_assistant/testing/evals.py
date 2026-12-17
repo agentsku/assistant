@@ -35,7 +35,7 @@ from ..domain.merge import deep_merge
 from ..domain.models import Capability, MerchantConfig, Product, StoreCapabilities, Turn
 from ..hooks import Hook, Hooks, ToolCall
 from ..orchestrator import ChatService
-from ..ports import AgentRuntime, ToolSpec, Usage
+from ..ports import AgentRuntime, RunInfo, ToolSpec, Usage
 from ..schemas import ChatRequest, TextDeltaEvent, WireModel
 from ..tools import Ports, ToolRegistry, default_registry
 from .contract import is_money_key, walk_json
@@ -174,12 +174,18 @@ class _Observed:
         message: str,
         tools: Sequence[ToolSpec],
         usage: Usage,
+        run: RunInfo,
     ) -> AsyncIterator[str]:
         """Record `tools` and `instructions`, then run the wrapped runtime."""
         self.tools = [t.name for t in tools]
         self.instructions = instructions
         return self.inner.stream(
-            instructions=instructions, history=history, message=message, tools=tools, usage=usage
+            instructions=instructions,
+            history=history,
+            message=message,
+            tools=tools,
+            usage=usage,
+            run=run,
         )
 
 

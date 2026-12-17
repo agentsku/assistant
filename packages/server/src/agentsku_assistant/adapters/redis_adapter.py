@@ -4,6 +4,7 @@ Redis is the only stateful store in v1, so API containers stay stateless and sca
 """
 
 import json
+import logging
 import secrets
 import time
 from datetime import timedelta
@@ -11,21 +12,29 @@ from typing import Any
 
 from pydantic import ValidationError
 from redis.asyncio import Redis
+from redis.exceptions import RedisError
 
 from ..domain import keys
 from ..domain.models import Thread
 
+log = logging.getLogger(__name__)
+
 
 class RedisCache:
-    """CachePort on Redis strings holding JSON."""
+    """CachePort on Redis strings holding JSON. Redis errors are cache misses and skipped
+    writes: a cache outage makes turns slower, never failed."""
 
     def __init__(self, redis: Redis) -> None:
         """Use `redis`."""
         self._redis = redis
 
     async def get(self, key: str) -> Any | None:
-        """The JSON value at `key`, or None when missing or unreadable."""
-        raw = await self._redis.get(key)
+        """The JSON value at `key`, or None when missing, unreadable or Redis is down."""
+        try:
+            raw = await self._redis.get(key)
+        except RedisError:
+            log.warning("cache read failed for %s", key, exc_info=True)
+            return None
         if raw is None:
             return None
         try:
@@ -34,8 +43,11 @@ class RedisCache:
             return None
 
     async def set(self, key: str, value: Any, ttl: timedelta) -> None:
-        """Store `value` as JSON for `ttl`."""
-        await self._redis.set(key, json.dumps(value, separators=(",", ":")), px=_ms(ttl))
+        """Store `value` as JSON for `ttl`; skipped when Redis is down."""
+        try:
+            await self._redis.set(key, json.dumps(value, separators=(",", ":")), px=_ms(ttl))
+        except RedisError:
+            log.warning("cache write failed for %s", key, exc_info=True)
 
 
 class RedisThreadStore:

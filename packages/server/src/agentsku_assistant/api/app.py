@@ -7,7 +7,9 @@ work is done; only allowed origins get CORS headers back.
 """
 
 import asyncio
+import logging
 import re
+import secrets
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
@@ -31,7 +33,28 @@ from ..schemas import (
 
 type ContainerFactory = Callable[[AsyncExitStack], Awaitable[Container]]
 
+log = logging.getLogger(__name__)
+
 KEY_HEADER = "X-AgentSKU-Key"
+REQUEST_ID_HEADER = "X-Request-ID"
+_REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{8,64}$")
+PROBE_TIMEOUT_SECONDS = 2.0
+
+
+def request_id(header: str | None) -> str:
+    """The caller's X-Request-ID when well-formed (a proxy's, for end-to-end correlation),
+    else a fresh one."""
+    return header if header and _REQUEST_ID.match(header) else secrets.token_hex(8)
+
+
+async def probe(check: Callable[[], Awaitable[bool]]) -> bool:
+    """One readiness check: False when it fails, raises or takes too long."""
+    try:
+        async with asyncio.timeout(PROBE_TIMEOUT_SECONDS):
+            return await check()
+    except Exception:
+        log.warning("readiness check failed", exc_info=True)
+        return False
 
 
 def client_ip(request: Request, trusted_hops: int) -> str:
@@ -175,6 +198,16 @@ def create_app(factory: ContainerFactory) -> FastAPI:
     def container(request: Request) -> Container:
         return request.app.state.container
 
+    @app.middleware("http")
+    async def correlate(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        """Give every request an id, echoed in X-Request-ID and used as the agent run's id."""
+        request.state.request_id = request_id(request.headers.get(REQUEST_ID_HEADER))
+        response = await call_next(request)
+        response.headers[REQUEST_ID_HEADER] = request.state.request_id
+        return response
+
     async def tenant(request: Request, key: str | None) -> MerchantConfig:
         return await container(request).guard.tenant(key, request_origin(request))
 
@@ -200,8 +233,25 @@ def create_app(factory: ContainerFactory) -> FastAPI:
 
     @app.get("/v1/health")
     async def health() -> dict[str, str]:
-        """Liveness."""
+        """Liveness: the process is serving."""
         return {"status": "ok"}
+
+    @app.get("/v1/ready")
+    async def ready(request: Request) -> JSONResponse:
+        """Readiness: every probe (Redis, agents loaded) passes, so this replica can take
+        traffic. `chat` reports whether a model is configured; without one the replica is still
+        ready, and chat answers 503."""
+        app_container = container(request)
+        names = list(app_container.probes)
+        results = await asyncio.gather(*(probe(app_container.probes[n]) for n in names))
+        checks = dict(zip(names, results, strict=True))
+        ok = all(results)
+        return JSONResponse(
+            {"status": "ready" if ok else "unavailable", "checks": checks}
+            | {"chat": app_container.chat is not None},
+            status_code=200 if ok else 503,
+            headers={"Cache-Control": "no-store"},
+        )
 
     @app.get("/.well-known/ucp")
     async def ucp_profile(request: Request) -> JSONResponse:
@@ -250,7 +300,8 @@ def create_app(factory: ContainerFactory) -> FastAPI:
         async def frames() -> AsyncIterator[bytes]:
             try:
                 async for frame in with_heartbeat(
-                    service.stream(merchant, body), app_container.settings.sse_heartbeat_seconds
+                    service.stream(merchant, body, request.state.request_id),
+                    app_container.settings.sse_heartbeat_seconds,
                 ):
                     yield HEARTBEAT if frame is None else encode_sse(frame)
             except Exception:

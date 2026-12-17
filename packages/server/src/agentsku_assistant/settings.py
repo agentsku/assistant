@@ -41,6 +41,12 @@ class Settings(BaseSettings):
     """Gemini model for grounded review and sizing research."""
     agent_max_requests: int = Field(default=8, gt=0)
     """Model requests allowed per turn, bounding tool-call loops."""
+    agent_max_tool_calls: int = Field(default=12, gt=0)
+    """Tool calls allowed per turn."""
+    agent_max_total_tokens: int = Field(default=200_000, gt=0)
+    """Input plus output tokens allowed per turn, across every model request; caps a turn's cost."""
+    turn_timeout_seconds: float = Field(default=60.0, gt=0)
+    """Deadline for a whole turn (every model request and tool call); then an `error` is sent."""
 
     ucp_agent_profile_url: str = "https://api.agentsku.dev/.well-known/ucp"
     """This agent's public UCP profile; stores fetch it, so it must be reachable."""
@@ -61,6 +67,18 @@ class Settings(BaseSettings):
     trusted_proxy_hops: int = Field(default=1, ge=0)
     """Reverse proxies (Nginx) in front of the API; the client IP is read from X-Forwarded-For."""
 
+    environment: str = "development"
+    """Deployment name reported with traces and errors, e.g. production or staging."""
+    tracing: bool = False
+    """Export OpenTelemetry traces (agent runs, model requests, tool calls, UCP calls, HTTP and
+    Redis). The exporter is configured by the standard OTEL_EXPORTER_OTLP_* variables."""
+    trace_content: bool = False
+    """Include prompts, replies and tool arguments and results in traces. Off in production:
+    shopper messages are personal data."""
+    sentry_dsn: SecretStr | None = None
+    """Sentry DSN for error reports. Request bodies, prompts, replies and stack variables are
+    never collected."""
+
     @property
     def gemini_configured(self) -> bool:
         """True when Gemini can be called, through Vertex AI or an API key."""
@@ -75,7 +93,12 @@ class Settings(BaseSettings):
         return value
 
     @field_validator(
-        "gemini_api_key", "gcp_project", "ucp_signing_key_pem", "buyer_country", mode="before"
+        "gemini_api_key",
+        "gcp_project",
+        "ucp_signing_key_pem",
+        "buyer_country",
+        "sentry_dsn",
+        mode="before",
     )
     @classmethod
     def _blank_is_unset(cls, value: object) -> object:

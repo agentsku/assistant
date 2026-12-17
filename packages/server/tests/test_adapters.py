@@ -7,6 +7,7 @@ from pathlib import Path
 import httpx2
 import pytest
 from fakeredis import FakeAsyncRedis
+from redis.exceptions import ConnectionError as RedisConnectionError
 
 from agentsku_assistant.adapters.redis_adapter import RedisCache, RedisRateLimiter, RedisThreadStore
 from agentsku_assistant.adapters.support_adapter import HttpSupportAdapter, html_to_text
@@ -173,3 +174,60 @@ async def test_research_extraction_failures_are_port_errors() -> None:
     adapter = GeminiResearchAdapter(client=client, model="m", http=httpx2.AsyncClient())  # ty: ignore[invalid-argument-type]
     with pytest.raises(PortError, match="invalid _SizingDraft"):
         await adapter._extract("text", _SizingDraft)
+
+
+class BrokenRedis:
+    async def get(self, key: str) -> None:
+        raise RedisConnectionError("down")
+
+    async def set(self, key: str, value: str, px: int) -> None:
+        raise RedisConnectionError("down")
+
+
+async def test_cache_outage_is_a_miss() -> None:
+    cache = RedisCache(BrokenRedis())  # ty: ignore[invalid-argument-type]
+    assert await cache.get("asku:x") is None
+    await cache.set("asku:x", {"a": 1}, timedelta(seconds=5))
+
+
+async def test_failed_discovery_is_skipped_briefly() -> None:
+    from ucp.core.errors import UCPError
+
+    from agentsku_assistant.adapters.ucp_adapter import UCPCatalogAdapter
+    from agentsku_assistant.ports import PortError
+
+    class DownClient:
+        connects = 0
+
+        async def connect(self, store: str) -> None:
+            DownClient.connects += 1
+            raise UCPError("unreachable")
+
+    cache = MemoryCache()
+    adapter = UCPCatalogAdapter(DownClient(), cache)  # ty: ignore[invalid-argument-type]
+    for _ in range(3):
+        with pytest.raises(PortError):
+            await adapter.capabilities("down.example")
+    assert DownClient.connects == 1
+    assert cache.data["asku:ucp:unreachable:down.example"] is True
+
+
+def test_telemetry_is_off_unless_configured() -> None:
+    from agentsku_assistant.adapters.telemetry import (
+        SENTRY_DATA_COLLECTION,
+        agent_instrumentation,
+        configure_errors,
+        configure_tracing,
+    )
+    from agentsku_assistant.settings import Settings
+
+    off = Settings(_env_file=None)
+    assert configure_tracing(off) is None
+    assert agent_instrumentation(off) is None
+    assert configure_errors(off) is False
+    traced = agent_instrumentation(Settings(_env_file=None, tracing=True))
+    assert traced is not None
+    assert traced.include_content is False
+    assert SENTRY_DATA_COLLECTION.get("gen_ai") == {"inputs": False, "outputs": False}
+    assert SENTRY_DATA_COLLECTION.get("http_bodies") == []
+    assert SENTRY_DATA_COLLECTION.get("stack_frame_variables") is False

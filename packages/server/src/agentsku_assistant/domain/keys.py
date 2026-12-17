@@ -7,6 +7,7 @@ from datetime import timedelta
 PREFIX = "asku"
 
 UCP_PROFILE_TTL = timedelta(hours=1)
+UCP_UNREACHABLE_TTL = timedelta(seconds=60)
 RESEARCH_TTL = timedelta(days=30)
 THREAD_TTL = timedelta(hours=24)
 RATE_LIMIT_WINDOW = timedelta(minutes=1)
@@ -21,6 +22,11 @@ def _part(value: str) -> str:
 def ucp_profile(domain: str) -> str:
     """Discovered store capabilities."""
     return f"{PREFIX}:ucp:profile:{_part(domain)}"
+
+
+def ucp_unreachable(domain: str) -> str:
+    """A store whose discovery just failed, skipped until the key expires."""
+    return f"{PREFIX}:ucp:unreachable:{_part(domain)}"
 
 
 def research(kind: str, brand: str, model: str) -> str:

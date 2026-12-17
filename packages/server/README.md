@@ -48,6 +48,9 @@ Read from `ASKU_*` variables, and from `.env` in the working directory during de
 | `ASKU_AGENT_MODEL` | `gemini-3.8-flash` | Model for the conversation and tool calls. |
 | `ASKU_RESEARCH_MODEL` | `gemini-3.8-flash` | Model for grounded review and sizing research. |
 | `ASKU_AGENT_MAX_REQUESTS` | `8` | Model requests allowed per turn, bounding tool-call loops. |
+| `ASKU_AGENT_MAX_TOOL_CALLS` | `12` | Tool calls allowed per turn. |
+| `ASKU_AGENT_MAX_TOTAL_TOKENS` | `200000` | Input plus output tokens per turn, across every model request: the cap on one turn's cost. |
+| `ASKU_TURN_TIMEOUT_SECONDS` | `60` | Deadline for a whole turn. Past it, or past a budget above, the stream ends with a `turn_limit` error. |
 | `ASKU_UCP_AGENT_PROFILE_URL` | `https://api.agentsku.dev/.well-known/ucp` | This agent's public UCP profile URL; stores fetch it, so it must be reachable. |
 | `ASKU_UCP_SIGNING_KEY_PEM` | none | EC P-256 or Ed25519 private key (PEM) for RFC 9421 request signatures; its public key is published in the profile. Stores built on agentsku-ucp reject unsigned agents. |
 | `ASKU_UCP_SIGNING_KID` | `asku-1` | Key id for the signing key. |
@@ -57,6 +60,11 @@ Read from `ASKU_*` variables, and from `.env` in the working directory during de
 | `ASKU_CORS_MAX_AGE` | `600` | Seconds browsers may cache a CORS preflight. |
 | `ASKU_SSE_HEARTBEAT_SECONDS` | `15.0` | Idle seconds before an SSE keep-alive comment, so proxies don't cut long tool calls. |
 | `ASKU_WIDGET_DIR` | none (set in the image) | Built widget files served at `/widget/`. |
+| `ASKU_ENVIRONMENT` | `development` | Deployment name reported with traces and errors (`production`, `staging`). |
+| `ASKU_TRACING` | `false` | Export OpenTelemetry traces: HTTP requests, agent runs, model requests, tool calls, UCP calls and Redis. See [Observability](#observability). |
+| `ASKU_TRACE_CONTENT` | `false` | Include prompts, replies and tool payloads in traces. Leave off in production: shopper messages are personal data. |
+| `ASKU_SENTRY_DSN` | none | Sentry DSN for error reports. Request bodies, prompts, replies and stack variables are never collected. |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` (and other standard `OTEL_*`) | `http://localhost:4318` | Where traces go when `ASKU_TRACING` is on, e.g. a collector, Grafana Tempo, Honeycomb or Logfire; `OTEL_EXPORTER_OTLP_HEADERS` carries the backend's token. |
 | `HOST` / `PORT` | `0.0.0.0` / `8000` | Listen address for `agentsku-assistant`. |
 | `LOG_LEVEL` | `INFO` | Python log level. |
 | `GOOGLE_APPLICATION_CREDENTIALS` | none | Service-account key file for Vertex AI when not running on Google Cloud. |
@@ -99,6 +107,33 @@ unknown keys are errors, text is trimmed, and every URL must be https.
 | `widget.branding.show_powered_by` | `true` | The "Powered by AgentSKU" line. |
 | `widget.content.greeting` | built-in | First message (at most 160 characters). |
 | `widget.content.starter_prompts` | `[]` | Up to 4 suggested questions (each at most 120 characters). |
+
+## Observability
+
+- **Request ids.** Every response carries `X-Request-ID` (a well-formed incoming one is kept, so a
+  proxy's id flows through). It is the agent run's `run_id`, so one id finds a turn in logs and
+  traces.
+- **Traces** (`ASKU_TRACING=true`, OTLP over HTTP). One trace per request: the FastAPI request,
+  the PydanticAI agent run (tagged with the thread as `conversation_id`, the tenant and store),
+  each model request with token usage, each tool call, every UCP call, and Redis. Prompts and
+  replies are left out unless `ASKU_TRACE_CONTENT=true`. Health, readiness and widget files are
+  not traced.
+- **Errors** (`ASKU_SENTRY_DSN`). Sentry's defaults collect prompts and replies, HTTP bodies,
+  user info and stack variables; all are turned off (`SENTRY_DATA_COLLECTION` in
+  `adapters/telemetry.py`).
+- **Billing labels.** On Vertex AI every model request is labelled `asku_tenant` and
+  `asku_store`, so Google Cloud billing breaks cost down per tenant.
+
+### Limits and failure behavior
+
+| When | What happens |
+|---|---|
+| A turn passes `ASKU_TURN_TIMEOUT_SECONDS` or its token, request or tool-call budget | The stream ends with an `error` event `turn_limit` (retryable after a timeout, not after a budget) and `done`. |
+| A store's UCP discovery fails | Its tools aren't offered; the store is skipped for 60 s across replicas, and the UCP client's circuit breaker opens after 5 failures for 30 s. |
+| Redis is down for the rate limiter | Chat and checkout answer `503 unavailable`: unmetered requests would spend the model budget. |
+| Redis is down for threads | The turn is answered without history and isn't saved. |
+| Redis is down for the cache | Reads are misses and writes are skipped: slower turns, not failed ones. |
+| No Gemini configured | `/v1/chat/stream` answers `503`; everything else works and `/v1/ready` reports `"chat": false`. |
 
 ## Checks
 
@@ -208,7 +243,8 @@ too.
 | `POST /v1/chat/stream` | `X-AgentSKU-Key` + allowed `Origin` | SSE: `status`, `text_delta`, `product_cards`, `size_advice`, `review_summary`, `support_escalation`, `card`, `error`, `done` |
 | `POST /v1/checkout` | key + origin | `{storeDomain, productId, variantId, quantity}` → `{url, strategy}` (UCP checkout session, else product page) |
 | `GET /v1/config?key=` | origin (or Referer origin for same-origin requests) | the tenant's `WidgetSettings` (appearance, branding, content) plus name, locale, support link: the widget's only config source |
-| `GET /v1/health` | none | liveness |
+| `GET /v1/health` | none | liveness: the process is serving |
+| `GET /v1/ready` | none | readiness: Redis answers and agents are loaded (`200`, else `503` with each check); `chat` says whether a model is configured |
 | `GET /widget/{loader.js,widget.[hash].js}` | none | the embeddable widget (`ASKU_WIDGET_DIR`, set in the image); loader cached 5 min, bundle immutable |
 | `GET /.well-known/ucp` | none | this agent's UCP profile (publishes the signing key when configured) |
 
@@ -219,6 +255,7 @@ Amounts on the wire are integer ISO 4217 minor units, as in UCP.
 | Key | TTL |
 |---|---|
 | `asku:ucp:profile:{domain}` | 1 h |
+| `asku:ucp:unreachable:{domain}` | 60 s (a store whose discovery just failed is skipped) |
 | `asku:research:{reviews\|sizing}:{brand}:{model}` | 30 d |
 | `asku:thread:{tenant}:{thread_id}` | 24 h |
 | `asku:ratelimit:{pk}:{ip}` | 1 min |

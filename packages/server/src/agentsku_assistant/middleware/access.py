@@ -3,12 +3,15 @@
 Framework-free so any inbound adapter (HTTP today, Telegram or MCP later) applies the same rules.
 """
 
+import logging
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
 from ..domain import keys
 from ..domain.models import MerchantConfig
 from ..ports import RateLimiter, TenantDirectory
+
+log = logging.getLogger(__name__)
 
 
 class AccessDenied(Exception):
@@ -68,13 +71,22 @@ class AccessGuard:
     async def admit(self, merchant: MerchantConfig, client_ip: str) -> None:
         """Count one chat request; AccessDenied (429) beyond the tenant's per-minute limit."""
         key = keys.rate_limit(merchant.publishable_key, client_ip)
-        if not await self.limiter.allow(
-            key, merchant.rate_limit_per_minute, keys.RATE_LIMIT_WINDOW
-        ):
+        if not await self._allow(key, merchant.rate_limit_per_minute):
             raise AccessDenied("rate_limited", "Too many messages. Try again in a minute.", 429)
 
     async def admit_checkout(self, merchant: MerchantConfig, client_ip: str) -> None:
         """Count one checkout handoff; AccessDenied (429) beyond `checkout_per_minute`."""
         key = keys.rate_limit(merchant.publishable_key, client_ip, scope="checkout")
-        if not await self.limiter.allow(key, self.checkout_per_minute, keys.RATE_LIMIT_WINDOW):
+        if not await self._allow(key, self.checkout_per_minute):
             raise AccessDenied("rate_limited", "Too many checkout attempts. Try again soon.", 429)
+
+    async def _allow(self, key: str, limit: int) -> bool:
+        """The limiter's verdict. When the limiter itself fails, refuse (503): unmetered requests
+        would spend the model budget with no bound."""
+        try:
+            return await self.limiter.allow(key, limit, keys.RATE_LIMIT_WINDOW)
+        except Exception as exc:
+            log.exception("rate limiter unavailable")
+            raise AccessDenied(
+                "unavailable", "The assistant is unavailable right now. Try again soon.", 503
+            ) from exc

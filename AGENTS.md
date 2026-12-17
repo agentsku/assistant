@@ -27,6 +27,10 @@
 - New checkout paths (AP2) are `CheckoutStrategy` implementations added ahead of the others in
   `container.py`.
 - Money is integer ISO 4217 minor units end to end, as in UCP.
+- Shopper text (messages, replies, tool payloads) never goes into logs, metrics or error reports,
+  and into traces only with `ASKU_TRACE_CONTENT`. Tracing and Sentry live in
+  `adapters/telemetry.py`; the core uses no telemetry SDK. Failures of Redis, stores or hooks
+  degrade a turn rather than fail it, except the rate limiter, which fails closed.
 
 ## Style
 

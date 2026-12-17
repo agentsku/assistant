@@ -8,7 +8,7 @@ from pydantic import BaseModel
 
 from agentsku_assistant.domain.models import CatalogQuery, Product, StoreCapabilities
 from agentsku_assistant.orchestrator import ChatService
-from agentsku_assistant.ports import PortError, ToolSpec
+from agentsku_assistant.ports import PortError, ToolSpec, TurnLimitExceeded
 from agentsku_assistant.schemas import ChatRequest
 from agentsku_assistant.testing import (
     FakeCatalog,
@@ -281,3 +281,42 @@ async def test_runtime_failure_emits_error_and_keeps_thread_clean() -> None:
     assert types(events)[-2:] == ["error", "done"]
     saved = next(iter(threads.data.values()))
     assert '"turns":[]' in saved
+
+
+class LimitedRuntime(ScriptedRuntime):
+    async def stream(self, **kwargs: Any):
+        yield "Partial "
+        raise TurnLimitExceeded("deadline", retryable=True)
+
+
+class DownThreads(MemoryThreads):
+    async def load(self, tenant: str, thread_id: str):
+        raise ConnectionError("redis down")
+
+    async def save(self, thread, ttl) -> None:
+        raise ConnectionError("redis down")
+
+
+async def test_turn_limit_ends_with_a_turn_limit_error() -> None:
+    events = await run(service(LimitedRuntime()), "hi")
+    assert types(events) == ["text_delta", "error", "done"]
+    assert events[1].code == "turn_limit"
+    assert events[1].retryable
+
+
+async def test_a_down_thread_store_still_answers() -> None:
+    runtime = ScriptedRuntime()
+    events = await run(service(runtime, threads=DownThreads()), "hi", thread_id="thread-abc123")
+    assert types(events)[-1] == "done"
+    assert events[-1].thread_id == "thread-abc123"
+    assert runtime.seen_history == []
+
+
+async def test_the_runtime_receives_the_turn_identity() -> None:
+    runtime = ScriptedRuntime()
+    svc = service(runtime)
+    request = ChatRequest(message="hi", thread_id="thread-abc123")
+    _ = [e async for e in svc.stream(merchant(), request, "req-42")]
+    assert runtime.seen_run is not None
+    assert (runtime.seen_run.tenant, runtime.seen_run.store) == ("pk_test_shop", "shop.example")
+    assert (runtime.seen_run.thread_id, runtime.seen_run.request_id) == ("thread-abc123", "req-42")
