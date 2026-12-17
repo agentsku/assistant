@@ -31,7 +31,8 @@ GOOGLE_APPLICATION_CREDENTIALS=/config/gcp-key.json   # only off Google Cloud; m
 ```
 
 Also set `ASKU_UCP_AGENT_PROFILE_URL` to where this agent's UCP profile is publicly reachable, and
-`ASKU_TRUSTED_PROXY_HOPS` to the number of proxies in front of the API.
+`ASKU_TRUSTED_PROXY_HOPS` to the number of proxies in front of the API. Every setting is listed in the server README's
+[Configuration](../packages/server/README.md#configuration) section.
 
 ## 2. Route `/assistant/` in the reverse proxy
 

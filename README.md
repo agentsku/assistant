@@ -86,6 +86,9 @@ docker compose -f deploy/compose.yaml up --build                       # http://
 
 Embed on a page: `<script src="http://localhost:8000/widget/loader.js" data-key="pk_..." async></script>`.
 
+Every environment variable and agent-file key is documented in the server README's
+[Configuration](packages/server/README.md#configuration) section.
+
 ## Deploy
 
 CI (`.github/workflows/ci.yml`) checks both packages and publishes one private image to

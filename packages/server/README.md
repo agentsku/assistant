@@ -27,6 +27,79 @@ Gemini runs on Vertex AI when `ASKU_GCP_PROJECT` is set (Application Default Cre
 apply), else on the Gemini Developer API with `ASKU_GEMINI_API_KEY`. Without either, the service still starts: health, config, checkout and the agent profile
 work, and `/v1/chat/stream` answers `503`.
 
+## Configuration
+
+Two layers: **environment variables** configure the service (one per deployment), and **agent
+files** configure each agent (one per publishable key).
+
+### Environment
+
+Read from `ASKU_*` variables, and from `.env` in the working directory during development
+([`.env.example`](.env.example)). Blank values (`ASKU_GCP_PROJECT=`) count as unset.
+
+| Variable | Default | What it does |
+|---|---|---|
+| `ASKU_REDIS_URL` | `redis://localhost:6379/0` | Redis 8 for threads, caches and rate limits. Every key is prefixed `asku:`, so a shared instance is safe. |
+| `ASKU_AGENTS_PATH` | `agents` | Directory of YAML agent files (see [Agent files](#agent-files)). Startup fails if it is missing or any file is invalid. |
+| `ASKU_PLUGINS` | none | Comma-separated `agentsku.plugins` entry points to load, e.g. `acme,loyalty`. Installed plugins not listed here never run. |
+| `ASKU_GCP_PROJECT` | none | Google Cloud project for Gemini on Vertex AI (production). Takes precedence over the API key and authenticates with Application Default Credentials. |
+| `ASKU_GCP_LOCATION` | `global` | Vertex AI location. |
+| `ASKU_GEMINI_API_KEY` | none | Gemini Developer API key (AI Studio), for development. Without this or a project, chat answers `503` and everything else works. |
+| `ASKU_AGENT_MODEL` | `gemini-3.8-flash` | Model for the conversation and tool calls. |
+| `ASKU_RESEARCH_MODEL` | `gemini-3.8-flash` | Model for grounded review and sizing research. |
+| `ASKU_AGENT_MAX_REQUESTS` | `8` | Model requests allowed per turn, bounding tool-call loops. |
+| `ASKU_UCP_AGENT_PROFILE_URL` | `https://api.agentsku.dev/.well-known/ucp` | This agent's public UCP profile URL; stores fetch it, so it must be reachable. |
+| `ASKU_UCP_SIGNING_KEY_PEM` | none | EC P-256 or Ed25519 private key (PEM) for RFC 9421 request signatures; its public key is published in the profile. Stores built on agentsku-ucp reject unsigned agents. |
+| `ASKU_UCP_SIGNING_KID` | `asku-1` | Key id for the signing key. |
+| `ASKU_UCP_TIMEOUT_SECONDS` | `8.0` | Timeout for each UCP request. |
+| `ASKU_BUYER_COUNTRY` | none | ISO country code (e.g. `GE`) sent as the buyer context with UCP searches. |
+| `ASKU_TRUSTED_PROXY_HOPS` | `1` | Reverse proxies in front of the API; the client IP for rate limits is read from `X-Forwarded-For` past this many hops. `0` uses the socket address. |
+| `ASKU_CORS_MAX_AGE` | `600` | Seconds browsers may cache a CORS preflight. |
+| `ASKU_SSE_HEARTBEAT_SECONDS` | `15.0` | Idle seconds before an SSE keep-alive comment, so proxies don't cut long tool calls. |
+| `ASKU_WIDGET_DIR` | none (set in the image) | Built widget files served at `/widget/`. |
+| `HOST` / `PORT` | `0.0.0.0` / `8000` | Listen address for `agentsku-assistant`. |
+| `LOG_LEVEL` | `INFO` | Python log level. |
+| `GOOGLE_APPLICATION_CREDENTIALS` | none | Service-account key file for Vertex AI when not running on Google Cloud. |
+| `ASKU_EVAL_LIVE` | none | `1` runs the conversation evals against the configured Gemini model (tests only). |
+
+### Agent files
+
+One YAML file per agent in `ASKU_AGENTS_PATH`, merged over `_defaults.yaml` and any
+`extends: _<base>` (see [Agents](#agents)). Only `publishable_key` and `store_domain` are required;
+unknown keys are errors, text is trimmed, and every URL must be https.
+[`agents.example/_defaults.yaml`](agents.example/_defaults.yaml) lists every key with its default.
+
+| Key | Default | What it does |
+|---|---|---|
+| `publishable_key` | required | `pk_live_…` or `pk_test_…`: what the embed's `data-key` sends. Unique across files. |
+| `store_domain` | required | The UCP store (`https://<store_domain>/.well-known/ucp`). |
+| `name` | `""` | Shown in the widget header and used as `{store}` in the persona; falls back to the domain. |
+| `allowed_origins` | `[]` | Exact origins (`scheme://host[:port]`) the widget may run on. Others get `403`. |
+| `connected_stores` | `[]` | Vetted UCP stores searched live, only after the shopper agrees, when this store has nothing. |
+| `support.label` / `support.url` | none | The human-support button (label at most 60 characters, https URL). Enables `request_human`. |
+| `policy_urls` | `[]` | Policy pages on the store's site read besides `/llms.txt`. |
+| `default_locale` | `en` | Reply language when the shopper's isn't detected (Georgian script switches to `ka`). |
+| `rate_limit_per_minute` | `30` | Chat messages per key and client IP per minute. |
+| `enrichment` | `false` | Run products through the enrichment port, when one is configured. |
+| `extends` | `_defaults` | Base file (stem) to merge under this one. |
+| `prompt.persona` | `You are the shopping and support assistant for {store} ({domain}).` | First line of the system prompt; `{store}` and `{domain}` are filled in. At most 600 characters. |
+| `prompt.style` | `Keep replies short: …` | Added after the reply-language rule. |
+| `prompt.instructions` | `[]` | Up to 30 extra rules, after the built-in guardrails and tool rules. |
+| `tools.<name>.enabled` | built-ins on, plugins off | Turn a tool on or off for this agent. It is still offered only when the store's capabilities and the ports allow it. |
+| `tools.<name>.description` | the tool's own | What the model sees instead of the tool's description. |
+| `tools.<name>.instructions` | the tool's own | Replaces the tool's rule in the system prompt; `""` removes it. |
+| `tools.<name>.options` | `{}` | Tool-specific settings, read by the tool. |
+| `widget.appearance.mode` | `dark` | `dark`, `light` or `auto`. |
+| `widget.appearance.accent` | none | `#rrggbb` replacing the AgentSKU gradient; text on it is picked by contrast. |
+| `widget.appearance.position` | `bottom-right` | Or `bottom-left`. |
+| `widget.appearance.offset_bottom` | `20` | Pixels above the viewport bottom (0–240), to clear sticky bars. |
+| `widget.appearance.mobile_mode` | `sheet` | Or `fullscreen`. |
+| `widget.branding.logo_url` | none | Header logo. |
+| `widget.branding.launcher_icon_url` | none | Replaces the launcher mark. |
+| `widget.branding.show_powered_by` | `true` | The "Powered by AgentSKU" line. |
+| `widget.content.greeting` | built-in | First message (at most 160 characters). |
+| `widget.content.starter_prompts` | `[]` | Up to 4 suggested questions (each at most 120 characters). |
+
 ## Checks
 
 ```bash
@@ -140,15 +213,6 @@ too.
 | `GET /.well-known/ucp` | none | this agent's UCP profile (publishes the signing key when configured) |
 
 Amounts on the wire are integer ISO 4217 minor units, as in UCP.
-
-### Tenant widget settings
-
-`MerchantConfig.widget` (`WidgetSettings`) is everything the SaaS dashboard edits, validated on save:
-
-- `appearance`: `mode` (`dark` default, `light`, `auto`), `accent` (`#rrggbb` replacing the
-  AgentSKU gradient, or null), `position`, `offset_bottom` (0–240 px), `mobile_mode`
-- `branding`: `logo_url`, `launcher_icon_url` (https only), `show_powered_by`
-- `content`: `greeting` (≤160), `starter_prompts` (≤4 × 120)
 
 ## Redis keys
 
