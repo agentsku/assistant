@@ -1,0 +1,228 @@
+"""The wire contract: typed SSE events and request bodies, camelCase on the wire.
+
+Card payloads are URL-agnostic: every link is the canonical URL a store's UCP catalog returned,
+checked to be https://. Amounts are integer ISO 4217 minor units, as in UCP; the widget formats
+them with Intl.NumberFormat for the shopper's locale.
+"""
+
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+from pydantic.alias_generators import to_camel
+
+from .domain.models import Product, ReviewSummary, SizeAdvice, Source
+from .domain.policies import safe_https_url
+
+
+class WireModel(BaseModel):
+    """A camelCase wire model that also accepts snake_case names."""
+
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, frozen=True)
+
+
+class SourceLink(WireModel):
+    """A cited source."""
+
+    title: str
+    url: str
+
+
+def _links(sources: tuple[Source, ...]) -> list[SourceLink]:
+    """Sources with safe https URLs only."""
+    return [SourceLink(title=s.title, url=url) for s in sources if (url := safe_https_url(s.url))]
+
+
+class ProductCard(WireModel):
+    """One product as the widget renders it."""
+
+    id: str
+    variant_id: str | None
+    store_domain: str
+    url: str | None
+    checkout_url: str | None = None
+    title: str
+    brand: str
+    price: int | None
+    compare_at_price: int | None
+    currency: str | None
+    discount_pct: int | None
+    image_url: str | None
+    sizes: list[str]
+    badges: list[str]
+
+    @classmethod
+    def from_product(cls, product: Product) -> ProductCard:
+        """The card for `product`, showing its cheapest in-stock variant."""
+        lead = product.lead_variant
+        discount = None
+        if lead and lead.compare_at_minor and lead.compare_at_minor > lead.price_minor > 0:
+            discount = round(
+                100 * (lead.compare_at_minor - lead.price_minor) / lead.compare_at_minor
+            )
+        return cls(
+            id=product.id,
+            variant_id=lead.id if lead else None,
+            store_domain=product.store_domain,
+            url=safe_https_url(product.url),
+            title=product.title,
+            brand=product.brand,
+            price=lead.price_minor if lead else None,
+            compare_at_price=lead.compare_at_minor if lead and discount else None,
+            currency=lead.currency if lead else None,
+            discount_pct=discount,
+            image_url=safe_https_url(product.image_url),
+            sizes=list(product.in_stock_sizes()),
+            badges=list(product.badges),
+        )
+
+
+class StatusEvent(WireModel):
+    """A transient progress label."""
+
+    type: Literal["status"] = "status"
+    label: str
+
+
+class TextDeltaEvent(WireModel):
+    """A chunk of the assistant's reply."""
+
+    type: Literal["text_delta"] = "text_delta"
+    delta: str
+
+
+class ProductCardsEvent(WireModel):
+    """Products to render as cards."""
+
+    type: Literal["product_cards"] = "product_cards"
+    items: list[ProductCard]
+
+
+class SizeAdviceEvent(WireModel):
+    """A fit verdict and size recommendation."""
+
+    type: Literal["size_advice"] = "size_advice"
+    brand: str
+    model: str
+    verdict: str
+    magnitude: str
+    recommended_size: str | None
+    notes: str
+    sources: list[SourceLink]
+
+    @classmethod
+    def from_advice(cls, advice: SizeAdvice) -> SizeAdviceEvent:
+        """The event for `advice`."""
+        return cls(
+            brand=advice.brand,
+            model=advice.model,
+            verdict=advice.verdict,
+            magnitude=advice.magnitude,
+            recommended_size=advice.recommended_size,
+            notes=advice.notes,
+            sources=_links(advice.sources),
+        )
+
+
+class ReviewSummaryEvent(WireModel):
+    """A grounded review summary."""
+
+    type: Literal["review_summary"] = "review_summary"
+    brand: str
+    model: str
+    sentiment: str
+    review_count_text: str | None
+    pros: list[str]
+    cons: list[str]
+    sources: list[SourceLink]
+
+    @classmethod
+    def from_summary(cls, summary: ReviewSummary) -> ReviewSummaryEvent:
+        """The event for `summary`."""
+        return cls(
+            brand=summary.brand,
+            model=summary.model,
+            sentiment=summary.sentiment,
+            review_count_text=summary.review_count_text,
+            pros=list(summary.pros),
+            cons=list(summary.cons),
+            sources=_links(summary.sources),
+        )
+
+
+class SupportEscalationEvent(WireModel):
+    """The merchant's human-support call to action."""
+
+    type: Literal["support_escalation"] = "support_escalation"
+    label: str
+    url: str
+
+
+class ErrorEvent(WireModel):
+    """A failure the widget should show; `retryable` says whether resending may help."""
+
+    type: Literal["error"] = "error"
+    code: str
+    message: str
+    retryable: bool = False
+
+
+class DoneEvent(WireModel):
+    """The end of the stream."""
+
+    type: Literal["done"] = "done"
+    thread_id: str
+    usage: dict[str, Any] = Field(default_factory=dict)
+
+
+type Event = Annotated[
+    StatusEvent
+    | TextDeltaEvent
+    | ProductCardsEvent
+    | SizeAdviceEvent
+    | ReviewSummaryEvent
+    | SupportEscalationEvent
+    | ErrorEvent
+    | DoneEvent,
+    Field(discriminator="type"),
+]
+
+
+def encode_sse(event: WireModel) -> bytes:
+    """`event` as one SSE frame: its type as the event name and its camelCase JSON as data."""
+    data = event.model_dump_json(by_alias=True, exclude={"type"})
+    kind = getattr(event, "type", "message")
+    return f"event: {kind}\ndata: {data}\n\n".encode()
+
+
+class ChatRequest(WireModel):
+    """POST /v1/chat/stream."""
+
+    message: str = Field(min_length=1, max_length=2000)
+    thread_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{8,64}$")
+    locale: str | None = Field(default=None, pattern=r"^(auto|[a-z]{2,3}(-[A-Za-z0-9]{2,8})*)$")
+
+
+class CheckoutRequest(WireModel):
+    """POST /v1/checkout: turn a product variant into a checkout destination."""
+
+    store_domain: str = Field(min_length=1, max_length=253)
+    product_id: str = Field(min_length=1, max_length=512)
+    variant_id: str = Field(min_length=1, max_length=512)
+    quantity: int = Field(default=1, ge=1, le=20)
+
+
+class CheckoutResponse(WireModel):
+    """Where to send the shopper, and which strategy produced it."""
+
+    url: str
+    strategy: str
+
+
+class PublicConfig(WireModel):
+    """GET /v1/config: the tenant settings the widget's config pipeline may read."""
+
+    store: str
+    name: str
+    locale: str
+    theme: dict[str, Any]
+    support: SourceLink | None
