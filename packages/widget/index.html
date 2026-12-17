@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+		<title>AgentSKU Assistant — playground</title>
+		<style>
+			body { margin: 0; font: 16px/1.5 Georgia, serif; color: #333; background: #f4f1ea; }
+			main { max-width: 760px; margin: 0 auto; padding: 48px 24px 160px; }
+			h1 { font-size: 40px; margin: 0 0 8px; }
+			.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 16px; margin-top: 24px; }
+			.tile { aspect-ratio: 3/4; background: #e6e0d4; border-radius: 4px; }
+			button, input { font: inherit; }
+		</style>
+	</head>
+	<body>
+		<main>
+			<h1>Host store page</h1>
+			<p>The widget lives in a shadow root: this page's serif font and colors must not leak in.</p>
+			<p><code>?live&amp;api=http://localhost:8000&amp;key=pk_test_local</code> talks to a real server; without <code>live</code> a mock API streams SSE.</p>
+			<div class="grid"><div class="tile"></div><div class="tile"></div><div class="tile"></div></div>
+		</main>
+		<script type="module" src="/src/dev/playground.ts"></script>
+	</body>
+</html>
