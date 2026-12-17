@@ -1,6 +1,6 @@
 import { useWidget } from "../context";
 import type { CardOf } from "../protocol";
-import { Sources } from "./Sources";
+import { Card } from "./Card";
 
 const TONE: Record<string, string> = {
 	true_to_size: "bg-emerald-600 text-white",
@@ -9,10 +9,11 @@ const TONE: Record<string, string> = {
 	unknown: "bg-line text-fg",
 };
 
+/** How a model fits: the verdict, how much, and the size to pick, with sources. */
 export function SizeAdviceCard({ card }: { card: CardOf<"size_advice"> }) {
 	const { t } = useWidget();
 	return (
-		<section className="rounded-asku border border-line bg-raised p-3 text-sm">
+		<Card.Root as="section" className="p-3 text-sm">
 			<p className="text-xs text-muted">
 				{card.brand} {card.model}
 			</p>
@@ -30,7 +31,7 @@ export function SizeAdviceCard({ card }: { card: CardOf<"size_advice"> }) {
 				</p>
 			)}
 			{card.notes && <p className="mt-1 text-xs text-muted">{card.notes}</p>}
-			<Sources sources={card.sources} />
-		</section>
+			<Card.Sources sources={card.sources} />
+		</Card.Root>
 	);
 }

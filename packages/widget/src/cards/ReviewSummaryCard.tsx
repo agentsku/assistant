@@ -1,6 +1,6 @@
 import { useWidget } from "../context";
 import type { CardOf } from "../protocol";
-import { Sources } from "./Sources";
+import { Card } from "./Card";
 
 const DOT: Record<string, string> = {
 	positive: "bg-emerald-500",
@@ -9,10 +9,11 @@ const DOT: Record<string, string> = {
 	unknown: "bg-line",
 };
 
-export function ReviewCard({ card }: { card: CardOf<"review_summary"> }) {
+/** What buyers say about a model: the overall sentiment, then pros and cons, with sources. */
+export function ReviewSummaryCard({ card }: { card: CardOf<"review_summary"> }) {
 	const { t } = useWidget();
 	return (
-		<section className="rounded-asku border border-line bg-raised p-3 text-sm">
+		<Card.Root as="section" className="p-3 text-sm">
 			<p className="text-xs text-muted">
 				{card.brand} {card.model}
 			</p>
@@ -25,29 +26,26 @@ export function ReviewCard({ card }: { card: CardOf<"review_summary"> }) {
 			</p>
 			{(card.pros.length > 0 || card.cons.length > 0) && (
 				<div className="mt-2 grid gap-2 @md:grid-cols-2">
-					{card.pros.length > 0 && (
-						<div>
-							<p className="text-xs font-medium text-muted">{t.pros}</p>
-							<ul className="list-disc ps-4">
-								{card.pros.map((p) => (
-									<li key={p}>{p}</li>
-								))}
-							</ul>
-						</div>
-					)}
-					{card.cons.length > 0 && (
-						<div>
-							<p className="text-xs font-medium text-muted">{t.cons}</p>
-							<ul className="list-disc ps-4">
-								{card.cons.map((c) => (
-									<li key={c}>{c}</li>
-								))}
-							</ul>
-						</div>
-					)}
+					<Points title={t.pros} items={card.pros} />
+					<Points title={t.cons} items={card.cons} />
 				</div>
 			)}
-			<Sources sources={card.sources} />
-		</section>
+			<Card.Sources sources={card.sources} />
+		</Card.Root>
+	);
+}
+
+/** A titled bullet list; nothing when it is empty. */
+function Points({ title, items }: { title: string; items: string[] }) {
+	if (items.length === 0) return null;
+	return (
+		<div>
+			<p className="text-xs font-medium text-muted">{title}</p>
+			<ul className="list-disc ps-4">
+				{items.map((item) => (
+					<li key={item}>{item}</li>
+				))}
+			</ul>
+		</div>
 	);
 }

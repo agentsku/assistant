@@ -1,8 +1,8 @@
 import type { ComponentType } from "react";
 import type { CardOf, CardType } from "../protocol";
-import { GenericCardView } from "./GenericCard";
+import { GenericCard } from "./GenericCard";
 import { ProductCards } from "./ProductCards";
-import { ReviewCard } from "./ReviewCard";
+import { ReviewSummaryCard } from "./ReviewSummaryCard";
 import { SizeAdviceCard } from "./SizeAdviceCard";
 import { SupportCard } from "./SupportCard";
 
@@ -12,7 +12,7 @@ export type CardRenderers = { [T in CardType]: ComponentType<{ card: CardOf<T> }
 export const defaultRenderers: CardRenderers = {
 	product_cards: ProductCards,
 	size_advice: SizeAdviceCard,
-	review_summary: ReviewCard,
+	review_summary: ReviewSummaryCard,
 	support_escalation: SupportCard,
-	card: GenericCardView,
+	card: GenericCard,
 };

@@ -64,6 +64,10 @@
   `ServerEvent` and `CARD_TYPES` (`protocol.ts`), which the SSE parser and reducer read, and a
   renderer in `cards/registry.ts` (a type error until added); `tests/test_wire_contract.py` checks
   `CARD_TYPES` against the server's events.
+- Cards are assembled from the `Card` parts in `cards/Card.tsx` (`Card.Root`, `Card.Media`,
+  `Card.Body`, `Card.Heading`, `Card.Badges`, `Card.Fields`, `Card.Actions`, `Card.Sources`); a card
+  for an event is named after it (`review_summary` → `ReviewSummaryCard`). Name components after
+  what they show, without `View`-style suffixes, and split a large one into named parts in its file.
 - Styles go through Tailwind classes using the `--asku-*` tokens in `widget.css`; nothing may style
   the host page.
 - Run `pnpm verify` (biome, tsc, vitest) before finishing.

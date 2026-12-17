@@ -2,78 +2,65 @@ import { ExternalIcon } from "../components/icons";
 import { RichText } from "../components/RichText";
 import { safeUrl } from "../config";
 import { useWidget } from "../context";
-import type { CardOf } from "../protocol";
-import { Badges, CardImage } from "./parts";
-import { Sources } from "./Sources";
+import type { CardAction, CardOf } from "../protocol";
+import { Card, outlineAction } from "./Card";
 
-const BUTTON =
-	"inline-flex items-center gap-1.5 rounded-asku border border-accent-text px-3 py-1.5 text-xs font-medium text-accent-text hover:bg-accent hover:text-on-accent focus-visible:outline-2 focus-visible:outline-accent";
+const ACTION = `${outlineAction} gap-1.5 px-3 py-1.5 text-xs`;
 
 /**
  * The generic card: title, image, badges, label/value rows, body text and up to three actions.
  * Any server tool can emit it, so new tools need no widget release. Text is rendered by RichText
  * (React elements, never HTML) and every URL passes safeUrl.
  */
-export function GenericCardView({ card }: { card: CardOf<"card"> }) {
-	const { actions } = useWidget();
+export function GenericCard({ card }: { card: CardOf<"card"> }) {
 	return (
-		<article className="overflow-hidden rounded-asku border border-line bg-raised text-sm">
-			<CardImage src={card.imageUrl} className="h-36 w-full object-cover" />
-			<div className="flex flex-col gap-2 p-3">
-				<div>
-					{card.subtitle && <p className="text-xs text-muted">{card.subtitle}</p>}
-					<h3 className="font-semibold leading-snug">{card.title}</h3>
-				</div>
-				<Badges items={card.badges} />
-				{card.fields.length > 0 && (
-					<dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
-						{card.fields.map((f) => (
-							<div key={`${f.label}:${f.value}`} className="contents">
-								<dt className="text-muted">{f.label}</dt>
-								<dd className="wrap-break-word">{f.value}</dd>
-							</div>
-						))}
-					</dl>
-				)}
+		<Card.Root className="text-sm">
+			<Card.Media src={card.imageUrl} />
+			<Card.Body>
+				<Card.Heading eyebrow={card.subtitle} title={card.title} />
+				<Card.Badges items={card.badges} />
+				<Card.Fields fields={card.fields} />
 				{card.body && <RichText text={card.body} />}
 				{card.actions.length > 0 && (
-					<div className="flex flex-wrap gap-2 pt-1">
-						{card.actions.map((action) => {
-							const key = `${action.kind}:${action.label}`;
-							if (action.kind !== "link") {
-								return (
-									<button
-										key={key}
-										type="button"
-										onClick={() => actions.runAction(card, action)}
-										className={BUTTON}
-									>
-										{action.label}
-									</button>
-								);
-							}
-							const url = safeUrl(action.url);
-							if (!url) return null;
-							return (
-								<a
-									key={key}
-									href={url}
-									target="_blank"
-									rel="noopener noreferrer nofollow"
-									onClick={(e) => {
-										if (!actions.runAction(card, action)) e.preventDefault();
-									}}
-									className={BUTTON}
-								>
-									{action.label}
-									<ExternalIcon />
-								</a>
-							);
-						})}
-					</div>
+					<Card.Actions>
+						{card.actions.map((action) => (
+							<GenericAction key={`${action.kind}:${action.label}`} card={card} action={action} />
+						))}
+					</Card.Actions>
 				)}
-				<Sources sources={card.sources} />
-			</div>
-		</article>
+				<Card.Sources sources={card.sources} />
+			</Card.Body>
+		</Card.Root>
+	);
+}
+
+/**
+ * One action. A link opens in a new tab unless the host handles it; a message or host action is
+ * reported to the host first.
+ */
+function GenericAction({ card, action }: { card: CardOf<"card">; action: CardAction }) {
+	const { actions } = useWidget();
+	if (action.kind !== "link") {
+		return (
+			<button type="button" onClick={() => actions.runAction(card, action)} className={ACTION}>
+				{action.label}
+			</button>
+		);
+	}
+	const url = safeUrl(action.url);
+	if (!url) return null;
+	return (
+		<a
+			href={url}
+			target="_blank"
+			rel="noopener noreferrer nofollow"
+			onClick={(e) => {
+				if (!actions.runAction(card, action)) e.preventDefault();
+			}}
+			className={ACTION}
+		>
+			{action.label}
+			<ExternalIcon />
+		</a>
 	);
 }

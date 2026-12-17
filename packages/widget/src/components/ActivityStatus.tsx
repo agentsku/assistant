@@ -1,4 +1,5 @@
-export function StatusPill({ label }: { label: string }) {
+/** What the assistant is doing ("Thinking…", a tool's status), with a pulsing dot. */
+export function ActivityStatus({ label }: { label: string }) {
 	return (
 		<div role="status" className="flex items-center gap-2 text-xs text-muted">
 			<span className="relative flex size-2">
