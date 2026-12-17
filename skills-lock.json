@@ -1,0 +1,40 @@
+{
+  "skills": {
+    "modern-python": {
+      "commit": "c8b882174a4a67ef0ff56ea9eb1f02fd62e764e5",
+      "computedHash": "6f78e1948cc291dfc71672a87f83a02de3cec01545ed289312ce432d129ec00b",
+      "skillPath": "plugins/modern-python/skills/modern-python/SKILL.md",
+      "source": "trailofbits/skills",
+      "sourceType": "github"
+    },
+    "pydantic": {
+      "commit": "8d3b5aea3737173fce7180cdd79ea8dbe23109d8",
+      "computedHash": "434540e43897b5ad8db567d7a77bd71ec0522e10134aaa23941050ca7ff7e1e7",
+      "skillPath": "skills/pydantic/SKILL.md",
+      "source": "pydantic/skills",
+      "sourceType": "github"
+    },
+    "tailwind-design-system": {
+      "commit": "ec7a90c03fcb6a453bf79e14de611b23d04c1c53",
+      "computedHash": "c807f0c9619e8c389879f55846c2e395956f1073ab6d01a93fbb30b340015ab1",
+      "skillPath": "plugins/frontend-mobile-development/skills/tailwind-design-system/SKILL.md",
+      "source": "wshobson/agents",
+      "sourceType": "github"
+    },
+    "vercel-composition-patterns": {
+      "commit": "18e8440f8e9eebe072fe1617bf19af957e942a97",
+      "computedHash": "b65525acaa709f7565aefd21d5def822cb4169cb1e78cd0e4fef630f084ff088",
+      "skillPath": "skills/composition-patterns/SKILL.md",
+      "source": "vercel-labs/agent-skills",
+      "sourceType": "github"
+    },
+    "vercel-react-best-practices": {
+      "commit": "18e8440f8e9eebe072fe1617bf19af957e942a97",
+      "computedHash": "5b2570ca07db182833ba721f0f2c4482370a91a2d4b494050c3388fb8efe6a05",
+      "skillPath": "skills/react-best-practices/SKILL.md",
+      "source": "vercel-labs/agent-skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
