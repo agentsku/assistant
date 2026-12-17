@@ -7,6 +7,8 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Any
 
+from pydantic import JsonValue
+
 from ..domain.models import (
     Capability,
     CatalogQuery,
@@ -36,7 +38,7 @@ def product(
     price: int = 12000,
     compare_at: int | None = 15000,
     currency: str = "USD",
-    extensions: dict[str, object] | None = None,
+    extensions: dict[str, JsonValue] | None = None,
 ) -> Product:
     """A product with one variant per size."""
     return Product(

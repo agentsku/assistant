@@ -193,3 +193,36 @@ def test_widget_settings_are_validated_on_save() -> None:
     ):
         with pytest.raises(ValidationError):
             WidgetSettings.model_validate(bad)
+
+
+def test_agent_text_is_trimmed_and_links_are_https_only() -> None:
+    import pytest
+    from pydantic import ValidationError
+
+    tenant = merchant(
+        prompt={"style": "  Be brief.\n", "instructions": ["Rule one.\n"]},
+        widget={"content": {"greeting": " Hi! ", "starter_prompts": [" Find shoes "]}},
+        support={"label": " Help ", "url": "https://shop.example/help"},
+    )
+    assert tenant.prompt.style == "Be brief."
+    assert tenant.prompt.instructions == ("Rule one.",)
+    assert tenant.widget.content.greeting == "Hi!"
+    assert tenant.widget.content.starter_prompts == ("Find shoes",)
+    assert tenant.support is not None
+    assert (tenant.support.label, tenant.support.url) == ("Help", "https://shop.example/help")
+    for bad in (
+        {"prompt": {"instructions": ["   "]}},
+        {"support": {"url": "http://shop.example/help"}},
+        {"support": {"url": "javascript:alert(1)"}},
+    ):
+        with pytest.raises(ValidationError):
+            merchant(**bad)
+
+
+def test_product_extensions_must_be_json() -> None:
+    import pytest
+    from pydantic import ValidationError
+
+    assert product(extensions={"fit": {"verdict": "runs_small"}}).extensions["fit"]
+    with pytest.raises(ValidationError):
+        product(extensions={"when": object()})  # ty: ignore[invalid-argument-type]

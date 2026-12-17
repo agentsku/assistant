@@ -4,7 +4,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from ..domain.policies import rank_policy_passages, safe_https_url
+from ..domain.policies import rank_policy_passages
 from ..ports import ToolSpec
 from ..schemas import SupportEscalationEvent
 from .context import TurnContext
@@ -14,10 +14,9 @@ from .registry import Requires, Tool
 def _escalate(ctx: TurnContext) -> bool:
     """Emit the human-support button; False when the tenant has no safe support URL."""
     support = ctx.merchant.support
-    url = safe_https_url(str(support.url)) if support else None
-    if support is None or url is None:
+    if support is None:
         return False
-    ctx.emit(SupportEscalationEvent(label=support.label, url=url))
+    ctx.emit(SupportEscalationEvent(label=support.label, url=support.url))
     return True
 
 

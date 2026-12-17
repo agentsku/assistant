@@ -12,19 +12,19 @@ events are the polished built-in renderers.
 
 from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 from pydantic.alias_generators import to_camel
 
 from .domain.models import MerchantConfig, Product, ReviewSummary, SizeAdvice, Source
 from .domain.policies import safe_https_url
 
 
-def _optional_url(value: object) -> str | None:
+def _optional_url(value: str | None) -> str | None:
     """`value` when it is a safe https:// URL, else None."""
     return None if value is None else safe_https_url(value)
 
 
-def _required_url(value: object) -> str:
+def _required_url(value: str) -> str:
     """`value` when it is a safe https:// URL, else a validation error."""
     url = safe_https_url(value)
     if url is None:
@@ -32,14 +32,16 @@ def _required_url(value: object) -> str:
     return url
 
 
-type OptionalSafeUrl = Annotated[str | None, BeforeValidator(_optional_url)]
-type SafeUrl = Annotated[str, BeforeValidator(_required_url)]
+type OptionalSafeUrl = Annotated[str | None, AfterValidator(_optional_url)]
+type SafeUrl = Annotated[str, AfterValidator(_required_url)]
 
 
 class WireModel(BaseModel):
     """A camelCase wire model that also accepts snake_case names."""
 
-    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, frozen=True)
+    model_config = ConfigDict(
+        alias_generator=to_camel, validate_by_name=True, validate_by_alias=True, frozen=True
+    )
 
 
 class SourceLink(WireModel):
@@ -366,7 +368,6 @@ class PublicConfig(WireModel):
         """The public view of `merchant`; secrets and internals stay server-side."""
         widget = merchant.widget
         support = merchant.support
-        support_url = safe_https_url(str(support.url)) if support else None
         return cls(
             store=merchant.store_domain,
             name=merchant.name or merchant.store_domain,
@@ -377,7 +378,5 @@ class PublicConfig(WireModel):
                 greeting=widget.content.greeting,
                 starter_prompts=list(widget.content.starter_prompts),
             ),
-            support=SourceLink(title=support.label, url=support_url)
-            if support and support_url
-            else None,
+            support=SourceLink(title=support.label, url=support.url) if support else None,
         )

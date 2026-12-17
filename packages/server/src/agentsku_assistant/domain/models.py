@@ -8,7 +8,7 @@ the UCP wire.
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
-from pydantic import AfterValidator, BaseModel, Field, HttpUrl, JsonValue
+from pydantic import AfterValidator, BaseModel, Field, JsonValue, StringConstraints
 
 type Locale = str
 """A BCP 47 language tag such as "en" or "ka"."""
@@ -30,6 +30,8 @@ def _https(url: str | None) -> str | None:
 
 type HttpsUrl = Annotated[str, Field(max_length=2048), AfterValidator(_https)]
 type HexColor = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
+type Text = Annotated[str, StringConstraints(strip_whitespace=True)]
+"""Configuration text, with surrounding whitespace removed (YAML block scalars end in a newline)."""
 
 
 class ProductVariant(BaseModel, frozen=True):
@@ -59,7 +61,7 @@ class Product(BaseModel, frozen=True):
     variants: tuple[ProductVariant, ...] = ()
     badges: tuple[str, ...] = ()
     """Short labels from an optional enrichment adapter, e.g. "Verified deal"."""
-    extensions: dict[str, object] = Field(default_factory=dict)
+    extensions: dict[str, JsonValue] = Field(default_factory=dict)
     """Store-provided extension metadata (shipping estimates, customs risk, landed cost...)."""
 
     @property
@@ -187,8 +189,8 @@ class StoreCapabilities(BaseModel, frozen=True, extra="forbid"):
 class SupportContact(BaseModel, frozen=True, extra="forbid"):
     """Where shoppers reach a human."""
 
-    label: str = "Talk to a human"
-    url: HttpUrl | str
+    label: Annotated[Text, Field(min_length=1, max_length=60)] = "Talk to a human"
+    url: HttpsUrl
 
 
 class Appearance(BaseModel, frozen=True, extra="forbid"):
@@ -214,8 +216,8 @@ class Branding(BaseModel, frozen=True, extra="forbid"):
 class Content(BaseModel, frozen=True, extra="forbid"):
     """What the widget says before the shopper does."""
 
-    greeting: str = Field(default="", max_length=160)
-    starter_prompts: tuple[Annotated[str, Field(min_length=1, max_length=120)], ...] = Field(
+    greeting: Annotated[Text, Field(max_length=160)] = ""
+    starter_prompts: tuple[Annotated[Text, Field(min_length=1, max_length=120)], ...] = Field(
         default=(), max_length=4
     )
 
@@ -237,16 +239,13 @@ class PromptSettings(BaseModel, frozen=True, extra="forbid"):
     `{store}` and `{domain}` in `persona` are replaced with the tenant's name and store domain.
     """
 
-    persona: str = Field(
-        default="You are the shopping and support assistant for {store} ({domain}).",
-        min_length=1,
-        max_length=600,
+    persona: Annotated[Text, Field(min_length=1, max_length=600)] = (
+        "You are the shopping and support assistant for {store} ({domain})."
     )
-    style: str = Field(
-        default="Keep replies short: two to four sentences unless asked for more.",
-        max_length=600,
+    style: Annotated[Text, Field(max_length=600)] = (
+        "Keep replies short: two to four sentences unless asked for more."
     )
-    instructions: tuple[Annotated[str, Field(min_length=1, max_length=600)], ...] = Field(
+    instructions: tuple[Annotated[Text, Field(min_length=1, max_length=600)], ...] = Field(
         default=(), max_length=30
     )
     """Merchant rules appended after the built-in and tool rules."""
@@ -259,9 +258,9 @@ class ToolSettings(BaseModel, frozen=True, extra="forbid"):
 
     enabled: bool | None = None
     """None keeps the tool's default: built-in tools are on, plugin tools are off until enabled."""
-    description: str | None = Field(default=None, min_length=1, max_length=1000)
+    description: Annotated[Text, Field(min_length=1, max_length=1000)] | None = None
     """Replaces the description the model sees."""
-    instructions: str | None = Field(default=None, max_length=1000)
+    instructions: Annotated[Text, Field(max_length=1000)] | None = None
     """Replaces the tool's rule in the system prompt; empty removes it."""
     options: dict[str, JsonValue] = Field(default_factory=dict)
     """Tool-specific options, read by the tool itself."""

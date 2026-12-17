@@ -49,7 +49,7 @@ def instructions(
     """
     language = _LANGUAGES.get(locale, locale)
     head = persona(merchant)
-    style = merchant.prompt.style.strip()
+    style = merchant.prompt.style
     rules = [
         f"Reply in {language}." + (f" {style}" if style else ""),
         *GUARDRAILS,
