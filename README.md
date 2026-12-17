@@ -15,6 +15,55 @@ search across connected UCP stores, and policy-grounded support with human escal
 | [`assets`](assets) | Brand icon: `agentsku-assistant-icon.svg` (the AgentSKU Assistant mark on its disc) |
 | [`deploy`](deploy) | Local stack (`compose.yaml`) and the [deployment guide](deploy/README.md) |
 
+## How it works
+
+```mermaid
+flowchart LR
+    subgraph page["Storefront page"]
+        loader["loader.js<br/>data-key only"] -->|lazy| widget["&lt;agentsku-assistant&gt;<br/>Shadow DOM widget"]
+    end
+    subgraph api["Assistant API (one container)"]
+        http["FastAPI<br/>key · Origin · rate limit"] --> chat["ChatService"]
+        chat --> registry["Tool registry<br/>capability-gated"]
+        chat --> hooks["Hooks"]
+        registry --> chain["Tool chain"]
+    end
+    config[("agents/*.yaml")] -. settings .-> http
+    plugins[["Plugins<br/>agentsku.plugins"]] -. tools + hooks .-> registry
+    plugins -. hooks .-> hooks
+    widget -->|"POST /v1/chat/stream"| http
+    http -->|"SSE: text, cards, done"| widget
+    chain -->|UCP catalog · checkout| stores[("UCP stores<br/>/.well-known/ucp")]
+    chain -->|grounded research| gemini["Gemini"]
+    chat --> redis[("Redis<br/>threads · cache · limits")]
+```
+
+One chat turn, as the widget sees it:
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant W as Widget
+    participant A as API
+    participant C as ChatService
+    participant M as Model
+    participant T as Tools
+    participant S as UCP store
+    W->>A: message + publishable key
+    A->>A: tenant, Origin and rate checks
+    A->>C: stream(agent, message)
+    C->>S: negotiated capabilities (cached 1 h)
+    C->>C: before_turn hooks, bind offered tools
+    C->>M: instructions, history, tools
+    M->>T: search_catalog(...)
+    T->>S: UCP search
+    T-->>W: status, product_cards
+    T-->>M: product briefs (no URLs)
+    M-->>W: text_delta ...
+    C-->>W: done (thread id, usage)
+    C->>C: after_turn hooks
+```
+
 ## Status (v1 milestones)
 
 - [x] **M1 — Hexagonal core & UCP engine**: SSE endpoint, PydanticAI runtime behind `AgentRuntime`,

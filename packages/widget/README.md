@@ -63,6 +63,18 @@ and a card action follows its link (`link`) or sends its text as the shopper's m
 
 ### Generic cards
 
+```mermaid
+flowchart LR
+    sse["SSE stream"] --> parser{"event type in<br/>EVENT_TYPES?"}
+    parser -- no --> drop["dropped"]
+    parser -- yes --> reducer["chat reducer"]
+    reducer -->|"type in CARD_TYPES"| registry["cards/registry.ts"]
+    registry --> renderer["ProductCards · SizeAdvice · Review ·<br/>Support · GenericCard"]
+    renderer -->|"button click"| host{"host card_action<br/>preventDefault()?"}
+    host -- yes --> handled["host handles it"]
+    host -- no --> default["open https link<br/>or send message"]
+```
+
 The server's `card` event (title, subtitle, image, badges, label/value fields, body, up to three
 actions, sources) lets any server tool, including plugins, show structured results without a
 widget release. Its text goes through `RichText` and its URLs through `safeUrl`, like every other

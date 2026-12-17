@@ -55,6 +55,35 @@ src/agentsku_assistant/
 
 The core never imports adapters, frameworks or SDKs; `tests/test_layers.py` enforces it on the AST.
 
+```mermaid
+flowchart TB
+    subgraph inbound["Inbound adapter"]
+        api["api/ (FastAPI)"]
+    end
+    subgraph core["Core: no frameworks, drivers or SDKs"]
+        direction TB
+        orchestrator["orchestrator.py · checkout.py"]
+        tools["tools/ · middleware/ · hooks.py"]
+        domain["domain/ (stdlib + pydantic only)"]
+        ports["ports.py (Protocols)"]
+        orchestrator --> tools --> ports
+        orchestrator --> domain
+        tools --> domain
+    end
+    subgraph outbound["Outbound adapters (adapters/)"]
+        ucp["UCP catalog + checkout"]
+        redis["Redis"]
+        gemini["Gemini research"]
+        pai["PydanticAI runtime"]
+        yaml["YAML agents"]
+    end
+    container["container.py<br/>composition root + plugins"]
+    api --> orchestrator
+    container -. wires .-> core
+    container -. builds .-> outbound
+    outbound -. implement .-> ports
+```
+
 ### Tools
 
 Each tool declares what it `requires`: UCP capabilities the store negotiated (commerce tools) or
@@ -71,8 +100,27 @@ disabled it, and its per-turn `applies` check passes.
 | `get_support_answer` | support port | ranked passages from `llms.txt` and policy pages, plus the human-support button |
 | `request_human` | a support contact | shows the human-support button |
 
+```mermaid
+flowchart LR
+    plugin["Tool plugin"] --> enabled{"enabled for<br/>this agent?"}
+    enabled -- no --> skip["not offered<br/>(reason logged)"]
+    enabled -- yes --> caps{"store negotiated<br/>required UCP<br/>capabilities?"}
+    caps -- no --> skip
+    caps -- yes --> ports{"required ports<br/>configured?"}
+    ports -- no --> skip
+    ports -- yes --> applies{"applies(ctx)<br/>this turn?"}
+    applies -- no --> skip
+    applies -- yes --> bind["bind(ctx) + agent's<br/>description and rule"]
+```
+
 Checkout strategies declare `requires` the same way: `ucp_checkout` needs
 `dev.ucp.shopping.checkout`, `url_redirect` nothing.
+
+```mermaid
+flowchart LR
+    model(["Model calls a tool"]) --> h["hooks<br/>after_tool"] --> t["telemetry"] --> s["status<br/>event"] --> e["error<br/>normalization"] --> r["result checks<br/>JSON ≤ 32 000"] --> to["timeout"] --> handler["tool handler"]
+    handler -. "ctx.emit (status + card events only)" .-> sse(["SSE to widget"])
+```
 
 Tool handlers run inside a chain: hooks → telemetry → status event → error normalization → result
 checks (JSON only, at most 32 000 characters) → timeout. Tools emit through a guarded sink that
@@ -136,6 +184,13 @@ tools:
   acme_fitting: {enabled: true, options: {city: Tbilisi}}   # a plugin tool
 widget:
   content: {greeting: Looking for a specific size?}
+```
+
+```mermaid
+flowchart LR
+    builtin["Built-in defaults<br/>(MerchantConfig)"] --> defaults["_defaults.yaml"] --> base["_partner.yaml<br/>(extends)"] --> agent["acme.yaml"] --> valid{"validate<br/>extra = forbid"}
+    valid -- ok --> config["MerchantConfig<br/>pk_live_acme"]
+    valid -- error --> fail["startup fails,<br/>naming the file"]
 ```
 
 The prompt is assembled in a fixed order: persona, language and style, the built-in guardrails
