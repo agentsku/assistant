@@ -37,7 +37,7 @@ services:
       - "8080:80"
     volumes:
       - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro,z
-      - ../packages/widget/dist:/usr/share/nginx/widget:ro,z
+      - ../packages/widget/dist/embed:/usr/share/nginx/widget:ro,z
     depends_on:
       - assistant-api
     restart: unless-stopped
