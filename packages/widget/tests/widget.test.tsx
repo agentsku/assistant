@@ -1,0 +1,219 @@
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { createRef } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "../src/api/client";
+import { DEFAULT_API, resolveConfig } from "../src/config";
+import type { PublicConfig } from "../src/protocol";
+import { Widget, type WidgetController } from "../src/Widget";
+import { card, FakeTransport, remote } from "./fakes";
+
+afterEach(() => {
+	cleanup();
+	sessionStorage.clear();
+});
+
+const config = (extra: Partial<PublicConfig> = {}) =>
+	resolveConfig({ key: "pk_test_shop", apiBase: DEFAULT_API }, remote(extra));
+
+function setup(
+	transport = new FakeTransport(),
+	extra: Partial<PublicConfig> = {},
+	handled: string[] = [],
+) {
+	const navigate = vi.fn();
+	const emit = vi.fn((name: string) => !handled.includes(name));
+	const ref = createRef<WidgetController>();
+	const view = render(
+		<Widget
+			config={config(extra)}
+			transport={transport}
+			navigate={navigate}
+			emit={emit}
+			ref={ref}
+			defaultOpen
+		/>,
+	);
+	return { transport, navigate, emit, ref, view };
+}
+
+async function ask(text: string) {
+	const box = screen.getByRole("textbox");
+	fireEvent.change(box, { target: { value: text } });
+	fireEvent.keyDown(box, { key: "Enter" });
+	await screen.findByText("Runner 530");
+}
+
+describe("Widget", () => {
+	it("streams a reply with product cards and formatted text", async () => {
+		const { transport, emit } = setup();
+		await ask("runners in 43");
+		expect(transport.inputs[0]).toMatchObject({ message: "runners in 43", locale: "en" });
+		expect(screen.getByText("one").tagName).toBe("STRONG");
+		expect(screen.getByText("$120.00")).toBeTruthy();
+		expect(screen.getByText("$150.00")).toBeTruthy();
+		expect(emit).toHaveBeenCalledWith("message_sent", { text: "runners in 43" });
+	});
+
+	it("sends the thread id on follow-up messages", async () => {
+		const { transport } = setup();
+		await ask("first");
+		await waitFor(() => expect(screen.getByLabelText("Send")).toBeTruthy());
+		fireEvent.change(screen.getByRole("textbox"), { target: { value: "second" } });
+		fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" });
+		await waitFor(() => expect(transport.inputs).toHaveLength(2));
+		expect(transport.inputs[1]?.threadId).toBe("thread-1");
+	});
+
+	it("requires a size, then hands off to server checkout", async () => {
+		const { transport, navigate, emit } = setup();
+		await ask("runners");
+		const add = screen.getByRole("button", { name: "Select size" }) as HTMLButtonElement;
+		expect(add.disabled).toBe(true);
+		fireEvent.click(screen.getByRole("button", { name: "43" }));
+		fireEvent.click(screen.getByRole("button", { name: "Add to cart" }));
+		await waitFor(() =>
+			expect(navigate).toHaveBeenCalledWith("https://shop.example/checkout/p1-43"),
+		);
+		expect(transport.checkouts[0]).toEqual({
+			productId: "p1",
+			variantId: "p1-43",
+			storeDomain: "shop.example",
+			quantity: 1,
+		});
+		expect(emit).toHaveBeenCalledWith("add_to_cart", expect.objectContaining({ product: card() }));
+	});
+
+	it("skips default navigation and checkout when the host handles the event", async () => {
+		const { navigate, transport, emit } = setup(undefined, {}, ["product_click", "add_to_cart"]);
+		await ask("runners");
+		fireEvent.click(screen.getByRole("button", { name: "View" }));
+		expect(emit).toHaveBeenCalledWith("product_click", { product: card() });
+		fireEvent.click(screen.getByRole("button", { name: "42" }));
+		fireEvent.click(screen.getByRole("button", { name: "Add to cart" }));
+		await waitFor(() =>
+			expect(emit).toHaveBeenCalledWith(
+				"add_to_cart",
+				expect.objectContaining({ variant: expect.objectContaining({ variantId: "p1-42" }) }),
+			),
+		);
+		expect(navigate).not.toHaveBeenCalled();
+		expect(transport.checkouts).toEqual([]);
+	});
+
+	it("opens the canonical product URL by default", async () => {
+		const { navigate } = setup();
+		await ask("runners");
+		fireEvent.click(screen.getByRole("button", { name: "View" }));
+		expect(navigate).toHaveBeenCalledWith("https://shop.example/p/p1");
+	});
+
+	it("renders size advice, reviews and the support button", async () => {
+		const transport = new FakeTransport([
+			{
+				type: "size_advice",
+				brand: "NB",
+				model: "530",
+				verdict: "runs_small",
+				magnitude: "half_size",
+				recommendedSize: "43.5",
+				notes: "",
+				sources: [{ title: "Fit", url: "https://fit.example" }],
+			},
+			{
+				type: "review_summary",
+				brand: "NB",
+				model: "530",
+				sentiment: "positive",
+				reviewCountText: "~420 reviews on RunRepeat",
+				pros: ["comfy"],
+				cons: ["sole wears"],
+				sources: [{ title: "Bad", url: "javascript:alert(1)" }],
+			},
+			{ type: "support_escalation", label: "Talk to a human", url: "https://t.me/help" },
+			{ type: "done", threadId: "t", usage: {} },
+		]);
+		setup(transport);
+		fireEvent.change(screen.getByRole("textbox"), { target: { value: "fit?" } });
+		fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" });
+		expect(await screen.findByText("Runs small")).toBeTruthy();
+		expect(screen.getByText("43.5")).toBeTruthy();
+		expect(screen.getByText(/~420 reviews on RunRepeat/)).toBeTruthy();
+		expect(screen.queryByText("Bad")).toBeNull();
+		const support = screen.getByRole("link", { name: /Talk to a human/ });
+		expect(support.getAttribute("href")).toBe("https://t.me/help");
+		expect(support.getAttribute("rel")).toContain("noopener");
+	});
+
+	it("shows a retryable error and retries the last message", async () => {
+		const transport = new FakeTransport();
+		transport.fail = new Error("network");
+		setup(transport);
+		fireEvent.change(screen.getByRole("textbox"), { target: { value: "hello" } });
+		fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" });
+		const retry = await screen.findByRole("button", { name: "Retry" });
+		transport.fail = null;
+		fireEvent.click(retry);
+		await screen.findByText("Runner 530");
+		expect(transport.inputs.map((i) => i.message)).toEqual(["hello", "hello"]);
+	});
+
+	it("shows rate-limit messages from the server and doesn't offer retry for 4xx", async () => {
+		const transport = new FakeTransport();
+		transport.fail = new ApiError(403, "origin_not_allowed", "nope");
+		setup(transport);
+		fireEvent.change(screen.getByRole("textbox"), { target: { value: "x" } });
+		fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" });
+		expect(await screen.findByText(/Something went wrong/)).toBeTruthy();
+		expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+	});
+
+	it("starter prompts send immediately", async () => {
+		const { transport } = setup(undefined, {
+			content: { greeting: "", starterPrompts: ["Find runners"] },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "Find runners" }));
+		await screen.findByText("Runner 530");
+		expect(transport.inputs[0]?.message).toBe("Find runners");
+	});
+
+	it("is controllable through its ref and reports open/close", async () => {
+		const navigate = vi.fn();
+		const emit = vi.fn();
+		const ref = createRef<WidgetController>();
+		render(
+			<Widget
+				config={config()}
+				transport={new FakeTransport()}
+				navigate={navigate}
+				emit={emit}
+				ref={ref}
+			/>,
+		);
+		expect(screen.queryByRole("dialog")).toBeNull();
+		act(() => ref.current?.open());
+		expect(screen.getByRole("dialog")).toBeTruthy();
+		expect(emit).toHaveBeenCalledWith("open", {});
+		fireEvent.keyDown(screen.getByRole("textbox"), { key: "Escape" });
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+		expect(emit).toHaveBeenCalledWith("close", {});
+		act(() => ref.current?.send("via api"));
+		expect(await screen.findByText("Runner 530")).toBeTruthy();
+	});
+
+	it("keeps the conversation across remounts (same tab navigation)", async () => {
+		const first = setup();
+		await ask("persist me");
+		await waitFor(() => expect(screen.getByLabelText("Send")).toBeTruthy());
+		first.view.unmount();
+		setup();
+		expect(screen.getByText("persist me")).toBeTruthy();
+		expect(screen.getByText("Runner 530")).toBeTruthy();
+	});
+
+	it("uses Georgian strings for ka", () => {
+		render(
+			<Widget config={config({ locale: "ka" })} transport={new FakeTransport()} defaultOpen />,
+		);
+		expect(screen.getByRole("textbox").getAttribute("placeholder")).toContain("იკითხეთ");
+	});
+});

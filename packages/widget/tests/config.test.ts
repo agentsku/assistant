@@ -1,0 +1,139 @@
+import { describe, expect, it } from "vitest";
+import {
+	contrast,
+	DEFAULT_API,
+	embedOptions,
+	onColor,
+	resolveConfig,
+	safeApiBase,
+	safeUrl,
+} from "../src/config";
+import { brand, PALETTE, themeVars } from "../src/theme";
+import { remote } from "./fakes";
+
+const EMBED = { key: "pk_test_shop", apiBase: DEFAULT_API };
+
+describe("embed options", () => {
+	it("reads only the key and API origin from the script tag", () => {
+		const el = document.createElement("script");
+		el.dataset.key = " pk_live_x ";
+		el.dataset.primaryColor = "#123456";
+		expect(embedOptions(el.dataset)).toEqual({ key: "pk_live_x", apiBase: DEFAULT_API });
+		el.dataset.api = "http://localhost:8000/";
+		expect(embedOptions(el.dataset).apiBase).toBe("http://localhost:8000");
+		el.dataset.api = "http://evil.example";
+		expect(embedOptions(el.dataset).apiBase).toBe(DEFAULT_API);
+	});
+});
+
+describe("resolveConfig", () => {
+	it("takes the tenant's dashboard settings", () => {
+		const config = resolveConfig(
+			EMBED,
+			remote({
+				appearance: {
+					mode: "light",
+					accent: "#FF5500",
+					position: "bottom-left",
+					offsetBottom: 90,
+					mobileMode: "fullscreen",
+				},
+				content: { greeting: "Hi!", starterPrompts: ["a", "b"] },
+			}),
+		);
+		expect(config.store).toBe("shop.example");
+		expect(config.appearance).toEqual({
+			mode: "light",
+			accent: "#FF5500",
+			position: "bottom-left",
+			offsetBottom: "90px",
+			mobileMode: "fullscreen",
+		});
+		expect(config.content).toEqual({ greeting: "Hi!", starterPrompts: ["a", "b"] });
+		expect(config.supportUrl).toBe("https://t.me/help");
+	});
+
+	it("defaults to the AgentSKU dark theme without settings", () => {
+		const config = resolveConfig(EMBED, null);
+		expect(config.appearance.mode).toBe("dark");
+		expect(config.appearance.accent).toBeNull();
+		expect(config.appearance.offsetBottom).toBe("20px");
+	});
+
+	it("re-validates whatever the server sends", () => {
+		const config = resolveConfig(
+			EMBED,
+			remote({
+				locale: "<script>",
+				appearance: {
+					mode: "neon" as never,
+					accent: "red; background:url(x)",
+					position: "top" as never,
+					offsetBottom: 9999,
+					mobileMode: "x" as never,
+				},
+				branding: {
+					logoUrl: "javascript:alert(1)",
+					launcherIconUrl: "http://insecure/x.png",
+					showPoweredBy: "no" as never,
+				},
+				content: { greeting: "x".repeat(500), starterPrompts: ["a", "", "b", "c", "d", "e"] },
+				support: { title: "x", url: "data:text/html,hi" },
+			}),
+		);
+		expect(config.locale).toBe("en");
+		expect(config.appearance).toEqual({
+			mode: "dark",
+			accent: null,
+			position: "bottom-right",
+			offsetBottom: "240px",
+			mobileMode: "sheet",
+		});
+		expect(config.branding.logoUrl).toBeNull();
+		expect(config.branding.launcherIconUrl).toBeNull();
+		expect(config.branding.showPoweredBy).toBe(true);
+		expect(config.content.greeting).toHaveLength(160);
+		expect(config.content.starterPrompts).toEqual(["a", "b", "c", "d"]);
+		expect(config.supportUrl).toBeNull();
+	});
+
+	it("checks URLs", () => {
+		expect(safeApiBase("https://api.example/base/")).toBe("https://api.example/base");
+		expect(safeUrl("https://u:p@x.example")).toBeNull();
+	});
+});
+
+describe("AgentSKU palette", () => {
+	it("uses the neon gradient on dark and the deeper one on light", () => {
+		expect(brand(null, true).fill).toBe("linear-gradient(72deg, #00F2FE, #00F5A0)");
+		expect(brand(null, false).fill).toBe("linear-gradient(72deg, #0096B4, #00A870)");
+		expect(brand(null, true).on).toBe("#060911");
+	});
+
+	it("lets a merchant accent replace the gradient, with contrast-picked text", () => {
+		expect(brand("#0c1940", true)).toEqual({ fill: "#0c1940", on: "#ffffff" });
+		expect(brand("#ffd60a", false)).toEqual({ fill: "#ffd60a", on: "#060911" });
+	});
+
+	it("maps the palette to tokens and keeps link text readable", () => {
+		const dark = themeVars(resolveConfig(EMBED, null), true);
+		expect(dark["--asku-surface"]).toBe(PALETTE.dark.surface);
+		expect(dark["--asku-raised"]).toBe("#101626");
+		expect(dark["--asku-muted"]).toBe("#94A3B8");
+		expect(dark["--asku-accent-text"]).toBe("#00F2FE");
+		const light = themeVars(
+			resolveConfig(EMBED, remote({ appearance: { ...remote().appearance, mode: "light" } })),
+			false,
+		);
+		expect(light["--asku-surface"]).toBe("#FFFFFF");
+		expect(contrast("#0096B4", "#FFFFFF")).toBeLessThan(4.5);
+		expect(light["--asku-accent-text"]).toContain("color-mix");
+		expect(light["color-scheme"]).toBe("light");
+	});
+
+	it("picks white or ink by contrast", () => {
+		expect(onColor("#0B0F19")).toBe("#ffffff");
+		expect(onColor("#00F2FE")).toBe("#060911");
+		expect(onColor("#fff")).toBe("#060911");
+	});
+});
