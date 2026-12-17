@@ -1,0 +1,85 @@
+# agentsku-assistant (server)
+
+The AgentSKU Assistant API: a store-agnostic AI shopping and support agent for any storefront that
+serves the Universal Commerce Protocol (`UCP 2026-08-25`) at `/.well-known/ucp`. Python 3.15,
+FastAPI, PydanticAI, Redis 8, streamed to the widget over Server-Sent Events.
+
+## Run it
+
+```bash
+uv sync
+cp tenants.example.json tenants.json   # one entry per merchant publishable key
+cp .env.example .env                   # set ASKU_GEMINI_API_KEY
+uv run agentsku-assistant              # http://localhost:8000
+```
+
+Or the full reference stack (API + Redis 8 + Nginx on :8080):
+
+```bash
+ASKU_GEMINI_API_KEY=... docker compose -f ../../deploy/compose.yaml up --build
+```
+
+Without a Gemini key the service still starts: health, config, checkout and the agent profile
+work, and `/v1/chat/stream` answers `503`.
+
+## Checks
+
+```bash
+uv run ruff check . && uv run ruff format --check . && uv run ty check && uv run deptry src && uv run pytest
+```
+
+## Architecture (hexagonal)
+
+```
+src/agentsku_assistant/
+├── domain/          pure models, policies (URL safety, grounding, permission gate, locale), prompts, Redis keys
+├── ports.py         CatalogPort, CheckoutStrategy, ResearchPort, SupportPort, CachePort, ThreadStore,
+│                    RateLimiter, TenantDirectory, EnrichmentPort, AgentRuntime (the LLM port)
+├── schemas.py       typed SSE events and request bodies (camelCase wire)
+├── tools/           capability-driven plugin registry + tools
+├── middleware/      access guards (key, Origin, rate limit) and the tool execution chain
+├── orchestrator.py  ChatService: one message in, one ordered event stream out
+├── checkout.py      CheckoutService: strategy selection with fallback
+├── adapters/        agentsku-ucp, Redis, Gemini grounding, PydanticAI, HTTP policy pages, tenant file
+├── container.py     composition root
+└── api/             FastAPI inbound adapter
+```
+
+The core never imports adapters, frameworks or SDKs; `tests/test_layers.py` enforces it on the AST.
+
+### Tools
+
+| Tool | Bound when | Does |
+|---|---|---|
+| `search_catalog` | store advertises `dev.ucp.shopping.catalog` | UCP search, size/brand/price filtering, emits `product_cards` |
+| `lookup_product` | catalog | live variants, stock and store extension metadata |
+| `research_reviews` | research port configured | grounded review consensus; review counts kept only if quoted verbatim by a source; cached 30 days |
+| `research_model_sizing` | research port configured | store fit data first, then grounded fit search; cached 30 days when unconstrained |
+| `search_connected_stores` | only the turn after a zero-hit search offered it | parallel UCP search across vetted stores, 3.5 s per store |
+| `get_support_answer` | support port configured | ranked passages from `llms.txt` and policy pages, plus the human-support button |
+| `request_human` | tenant has a support contact | shows the human-support button |
+
+Tool handlers run inside a chain: telemetry → status event → error normalization → timeout. A
+failing tool never breaks the stream; the model gets a short error to explain.
+
+## HTTP API
+
+| Method & path | Auth | Purpose |
+|---|---|---|
+| `POST /v1/chat/stream` | `X-AgentSKU-Key` + allowed `Origin` | SSE: `status`, `text_delta`, `product_cards`, `size_advice`, `review_summary`, `support_escalation`, `error`, `done` |
+| `POST /v1/checkout` | key + origin | `{storeDomain, productId, variantId, quantity}` → `{url, strategy}` (UCP checkout session, else product page) |
+| `GET /v1/config?key=` | origin | public tenant config for the widget (name, locale, theme, support link) |
+| `GET /v1/health` | none | liveness |
+| `GET /.well-known/ucp` | none | this agent's UCP profile (publishes the signing key when configured) |
+
+Amounts on the wire are integer ISO 4217 minor units, as in UCP.
+
+## Redis keys
+
+| Key | TTL |
+|---|---|
+| `asku:ucp:profile:{domain}` | 1 h |
+| `asku:research:{reviews\|sizing}:{brand}:{model}` | 30 d |
+| `asku:thread:{tenant}:{thread_id}` | 24 h |
+| `asku:ratelimit:{pk}:{ip}` | 1 min |
+| `asku:policy:{domain}` | 1 h |
