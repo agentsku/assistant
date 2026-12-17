@@ -1,0 +1,174 @@
+"""Catalog tools: search_catalog and lookup_product, over the store's UCP catalog."""
+
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field
+
+from ..domain.models import CatalogQuery, Product
+from ..ports import ToolSpec
+from ..schemas import ProductCard, ProductCardsEvent
+from .context import TurnContext
+
+
+def product_brief(product: Product) -> dict[str, Any]:
+    """What the model needs to talk about a product, without URLs it might echo or mangle."""
+    lead = product.lead_variant
+    return {
+        "id": product.id,
+        "store": product.store_domain,
+        "title": product.title,
+        "brand": product.brand,
+        "price_minor": lead.price_minor if lead else None,
+        "compare_at_minor": lead.compare_at_minor if lead else None,
+        "currency": lead.currency if lead else None,
+        "in_stock_sizes": list(product.in_stock_sizes()),
+        "in_stock": any(v.in_stock for v in product.variants),
+        "badges": list(product.badges),
+    }
+
+
+def _has_size(product: Product, size: str) -> bool:
+    """True when `product` has `size` in stock (compared case-insensitively, spaces ignored)."""
+    want = "".join(size.lower().split())
+    return any("".join(s.lower().split()) == want for s in product.in_stock_sizes())
+
+
+def _sort(products: list[Product], order: str) -> list[Product]:
+    """`products` in the requested price order; relevance keeps the store's order."""
+    if order == "relevance":
+        return products
+
+    def price(p: Product) -> int:
+        lead = p.lead_variant
+        return lead.price_minor if lead else 2**62
+
+    return sorted(products, key=price, reverse=order == "price_desc")
+
+
+async def run_search(ctx: TurnContext, store: str, query: CatalogQuery) -> list[Product]:
+    """Search `store`, enrich when configured, and apply the filters UCP can't express."""
+    products = await ctx.ports.catalog.search(store, query)
+    if query.size:
+        products = [p for p in products if _has_size(p, query.size)]
+    if query.brand:
+        brand = query.brand.lower()
+        products = [p for p in products if not p.brand or brand in p.brand.lower()] or products
+    if ctx.merchant.enrichment and ctx.ports.enrichment is not None and products:
+        products = await ctx.ports.enrichment.enrich(products)
+    return _sort(products, query.sort)[: query.limit]
+
+
+class SearchCatalogArgs(BaseModel):
+    """Arguments of search_catalog."""
+
+    query: str = Field(min_length=1, max_length=200, description="Short product keywords.")
+    brand: str | None = Field(default=None, description="Brand name, if the shopper named one.")
+    category: str | None = Field(default=None, description="Product category, e.g. sneakers.")
+    size: str | None = Field(default=None, description="Size the shopper needs, e.g. 43 or M.")
+    max_price_minor: int | None = Field(
+        default=None, ge=0, description="Maximum price in minor units (cents, tetri)."
+    )
+    currency: str | None = Field(
+        default=None, pattern=r"^[A-Z]{3}$", description="ISO 4217 code for max_price_minor."
+    )
+    sort: Literal["relevance", "price_asc", "price_desc"] = "relevance"
+    limit: int = Field(default=6, ge=1, le=12)
+
+
+class SearchCatalog:
+    """search_catalog: the store's own catalog, the first stop for every product request."""
+
+    name = "search_catalog"
+
+    def applies(self, ctx: TurnContext) -> bool:
+        """When the store advertises the UCP catalog capability."""
+        return ctx.capabilities.catalog
+
+    def bind(self, ctx: TurnContext) -> ToolSpec:
+        """Bind to `ctx`."""
+
+        async def handler(args: BaseModel) -> dict[str, Any]:
+            assert isinstance(args, SearchCatalogArgs)  # noqa: S101
+            query = CatalogQuery(**args.model_dump())
+            products = await run_search(ctx, ctx.merchant.store_domain, query)
+            if products:
+                ctx.emit(ProductCardsEvent(items=[ProductCard.from_product(p) for p in products]))
+                return {"products": [product_brief(p) for p in products]}
+            if ctx.merchant.connected_stores:
+                ctx.thread.pending_connected_search = args.query
+                return {
+                    "products": [],
+                    "connected_stores_searchable": True,
+                    "next_step": "Tell the shopper it isn't in stock here and ask whether to"
+                    " search connected partner stores live.",
+                }
+            return {"products": []}
+
+        return ToolSpec(
+            name=self.name,
+            description="Search this store's catalog. Returns products shown to the shopper as"
+            " cards.",
+            args_model=SearchCatalogArgs,
+            handler=handler,
+            status_label="Searching store catalog...",
+        )
+
+
+class LookupProductArgs(BaseModel):
+    """Arguments of lookup_product."""
+
+    product_id: str = Field(min_length=1, max_length=512, description="The product's id.")
+    store: str | None = Field(
+        default=None, description="The product's store domain if it is not this store."
+    )
+
+
+class LookupProduct:
+    """lookup_product: live variants, stock and store metadata for one product."""
+
+    name = "lookup_product"
+
+    def applies(self, ctx: TurnContext) -> bool:
+        """When the store advertises the UCP catalog capability."""
+        return ctx.capabilities.catalog
+
+    def bind(self, ctx: TurnContext) -> ToolSpec:
+        """Bind to `ctx`."""
+        allowed = {ctx.merchant.store_domain, *ctx.merchant.connected_stores}
+
+        async def handler(args: BaseModel) -> dict[str, Any]:
+            assert isinstance(args, LookupProductArgs)  # noqa: S101
+            store = args.store or ctx.merchant.store_domain
+            if store not in allowed:
+                return {"error": f"{store} is not a store this assistant may read."}
+            product = await ctx.ports.catalog.lookup(store, args.product_id)
+            if product is None:
+                return {"found": False}
+            if ctx.merchant.enrichment and ctx.ports.enrichment is not None:
+                product = (await ctx.ports.enrichment.enrich([product]))[0]
+            ctx.emit(ProductCardsEvent(items=[ProductCard.from_product(product)]))
+            return {
+                "found": True,
+                **product_brief(product),
+                "description": product.description[:1500],
+                "variants": [
+                    {
+                        "id": v.id,
+                        "options": v.options,
+                        "price_minor": v.price_minor,
+                        "currency": v.currency,
+                        "in_stock": v.in_stock,
+                    }
+                    for v in product.variants[:60]
+                ],
+                "store_metadata": product.extensions,
+            }
+
+        return ToolSpec(
+            name=self.name,
+            description="Get live details of one product: variants, sizes in stock, prices and"
+            " store metadata such as shipping or customs estimates.",
+            args_model=LookupProductArgs,
+            handler=handler,
+            status_label="Checking product details...",
+        )
