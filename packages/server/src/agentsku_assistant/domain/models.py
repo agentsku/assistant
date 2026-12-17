@@ -1,0 +1,190 @@
+"""Store-agnostic domain models.
+
+Products are addressed only by the opaque ids and the canonical `url` a merchant's UCP catalog
+returns; nothing here knows a store's URL structure. Money is integer ISO 4217 minor units, as on
+the UCP wire.
+"""
+
+from typing import Literal
+
+from pydantic import BaseModel, Field, HttpUrl
+
+type Locale = str
+"""A BCP 47 language tag such as "en" or "ka"."""
+type FitVerdict = Literal["true_to_size", "runs_small", "runs_large", "unknown"]
+type FitMagnitude = Literal["none", "half_size", "full_size"]
+type Sentiment = Literal["positive", "mixed", "negative", "unknown"]
+type Role = Literal["user", "assistant"]
+
+
+class ProductVariant(BaseModel, frozen=True):
+    """One purchasable variant of a product."""
+
+    id: str
+    title: str = ""
+    options: dict[str, str] = Field(default_factory=dict)
+    """Option values by lowercased option name, e.g. {"size": "43", "color": "Black"}."""
+    price_minor: int = Field(ge=0)
+    compare_at_minor: int | None = Field(default=None, ge=0)
+    currency: str
+    in_stock: bool = True
+
+
+class Product(BaseModel, frozen=True):
+    """A product as the merchant's UCP catalog describes it."""
+
+    id: str
+    store_domain: str
+    title: str
+    brand: str = ""
+    description: str = ""
+    url: str | None = None
+    """The canonical product URL returned by the store; never built from a slug."""
+    image_url: str | None = None
+    variants: tuple[ProductVariant, ...] = ()
+    badges: tuple[str, ...] = ()
+    """Short labels from an optional enrichment adapter, e.g. "Verified deal"."""
+    extensions: dict[str, object] = Field(default_factory=dict)
+    """Store-provided extension metadata (shipping estimates, customs risk, landed cost...)."""
+
+    @property
+    def lead_variant(self) -> ProductVariant | None:
+        """The cheapest in-stock variant, else the cheapest variant, else None."""
+        in_stock = [v for v in self.variants if v.in_stock]
+        pool = in_stock or list(self.variants)
+        return min(pool, key=lambda v: v.price_minor) if pool else None
+
+    def in_stock_sizes(self) -> tuple[str, ...]:
+        """Distinct in-stock size option values, in catalog order."""
+        sizes: dict[str, None] = {}
+        for variant in self.variants:
+            if not variant.in_stock:
+                continue
+            size = next((v for k, v in variant.options.items() if "size" in k), None)
+            if size:
+                sizes.setdefault(size, None)
+        return tuple(sizes)
+
+
+class CatalogQuery(BaseModel, frozen=True):
+    """A structured catalog search the LLM derives from the shopper's words."""
+
+    query: str = Field(min_length=1, max_length=200)
+    brand: str | None = None
+    category: str | None = None
+    size: str | None = None
+    max_price_minor: int | None = Field(default=None, ge=0)
+    currency: str | None = None
+    sort: Literal["relevance", "price_asc", "price_desc"] = "relevance"
+    limit: int = Field(default=6, ge=1, le=20)
+
+
+class Source(BaseModel, frozen=True):
+    """A cited web source."""
+
+    title: str
+    url: str
+
+
+class GroundedSnippet(BaseModel, frozen=True):
+    """Text a grounded web search actually returned, with where it came from."""
+
+    text: str
+    source: Source
+
+
+class ReviewSummary(BaseModel, frozen=True):
+    """Buyer-review consensus for one model, grounded in cited sources."""
+
+    brand: str
+    model: str
+    sentiment: Sentiment
+    review_count_text: str | None = None
+    """A review volume quoted verbatim from a source, e.g. "~420 reviews on RunRepeat"."""
+    pros: tuple[str, ...] = ()
+    cons: tuple[str, ...] = ()
+    sources: tuple[Source, ...] = ()
+
+
+class FitData(BaseModel, frozen=True):
+    """Pre-computed fit metadata a store or enrichment adapter may supply."""
+
+    verdict: FitVerdict
+    magnitude: FitMagnitude = "none"
+
+
+class SizeAdvice(BaseModel, frozen=True):
+    """How one model fits and which size to pick."""
+
+    brand: str
+    model: str
+    verdict: FitVerdict
+    magnitude: FitMagnitude = "none"
+    recommended_size: str | None = None
+    notes: str = ""
+    sources: tuple[Source, ...] = ()
+
+
+class PolicyDocument(BaseModel, frozen=True):
+    """A merchant policy or FAQ text (llms.txt, shipping, returns...)."""
+
+    title: str
+    url: str
+    text: str
+
+
+class StoreCapabilities(BaseModel, frozen=True):
+    """What a store's `/.well-known/ucp` profile lets the assistant do."""
+
+    catalog: bool = False
+    checkout: bool = False
+    cart: bool = False
+    ap2: bool = False
+
+
+class SupportContact(BaseModel, frozen=True):
+    """Where shoppers reach a human."""
+
+    label: str = "Talk to a human"
+    url: HttpUrl | str
+
+
+class MerchantConfig(BaseModel, frozen=True):
+    """A tenant: one merchant's publishable key and its settings."""
+
+    publishable_key: str
+    store_domain: str
+    name: str = ""
+    allowed_origins: tuple[str, ...] = ()
+    """Exact origins (scheme://host[:port]) the widget may be embedded on."""
+    connected_stores: tuple[str, ...] = ()
+    """Vetted UCP store domains searched live, with permission, on zero hits."""
+    support: SupportContact | None = None
+    policy_urls: tuple[str, ...] = ()
+    """Extra policy pages besides https://{store}/llms.txt."""
+    default_locale: Locale = "en"
+    rate_limit_per_minute: int = Field(default=30, gt=0)
+    enrichment: bool = False
+    theme: dict[str, object] = Field(default_factory=dict)
+    """Remote theme overrides served to the widget's config pipeline."""
+
+
+class Turn(BaseModel, frozen=True):
+    """One message in a conversation."""
+
+    role: Role
+    content: str
+
+
+class Thread(BaseModel):
+    """A shopper's conversation and the state carried between turns."""
+
+    id: str
+    tenant: str
+    turns: list[Turn] = Field(default_factory=list)
+    pending_connected_search: str | None = None
+    """The query the assistant offered to search connected stores for, awaiting consent."""
+
+    def window(self, max_turns: int) -> list[Turn]:
+        """The latest `max_turns` turns."""
+        return self.turns[-max_turns:] if max_turns > 0 else []
