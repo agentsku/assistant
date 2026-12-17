@@ -26,7 +26,18 @@ EXTERNAL = {
 """Third-party packages only adapters may use. pydantic is allowed everywhere."""
 OUTER = {"adapters", "api", "container", "settings", "__main__"}
 """Package modules the core must not import."""
-CORE = ["domain", "ports.py", "schemas.py", "tools", "middleware", "orchestrator.py", "checkout.py"]
+CORE = [
+    "domain",
+    "ports.py",
+    "schemas.py",
+    "tools",
+    "middleware",
+    "hooks.py",
+    "plugins.py",
+    "testing",
+    "orchestrator.py",
+    "checkout.py",
+]
 
 
 def core_files() -> list[Path]:

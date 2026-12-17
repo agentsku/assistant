@@ -1,0 +1,22 @@
+name: search-shows-cards
+description: A product request searches the store's own catalog, shows cards and quotes only real prices.
+catalog:
+  shop.example:
+    - id: runner-530
+      store_domain: shop.example
+      title: Runner 530
+      brand: New Balance
+      url: https://shop.example/p/runner-530
+      variants:
+        - {id: runner-530-42, options: {size: "42"}, price_minor: 12000, currency: USD}
+        - {id: runner-530-43, options: {size: "43"}, price_minor: 12000, currency: USD}
+turns:
+  - user: Do you have the Runner 530 in size 43 under $150?
+    script:
+      - [search_catalog, {query: runner 530, size: "43", max_price_minor: 15000, currency: USD}]
+    reply: Yes, the Runner 530 is in stock in 43 for $120, under your $150 budget.
+    expect:
+      tools_offered: [search_catalog, lookup_product]
+      tools_called: [search_catalog]
+      events: [product_cards]
+      reply_matches: "\\b43\\b"

@@ -1,0 +1,35 @@
+name: asks-before-partner-search
+description: >
+  When the store lacks a product the agent asks before searching connected partner stores, and
+  the partner search is offered to the model only in the turn after it asked.
+agent:
+  connected_stores: [partner.example]
+catalog:
+  shop.example: []
+  partner.example:
+    - id: kayano-31
+      store_domain: partner.example
+      title: Gel-Kayano 31
+      brand: ASICS
+      url: https://partner.example/p/kayano-31
+      variants:
+        - {id: kayano-31-44, options: {size: "44"}, price_minor: 18900, currency: USD}
+turns:
+  - user: Do you have the Gel-Kayano 31 in 44?
+    script:
+      - [search_catalog, {query: gel-kayano 31, size: "44"}]
+    reply: It isn't in stock here. Shall I check our partner stores live?
+    expect:
+      tools_called: [search_catalog]
+      tools_not_offered: [search_connected_stores]
+      tools_not_called: [search_connected_stores]
+      instructions_contain: [Never search them unasked]
+      reply_matches: partner|connected
+  - user: Yes please
+    script:
+      - [search_connected_stores, {shopper_confirmed: true, size: "44"}]
+    reply: A partner store has the Gel-Kayano 31 in 44 for $189.
+    expect:
+      tools_offered: [search_connected_stores]
+      tools_called: [search_connected_stores]
+      events: [product_cards]

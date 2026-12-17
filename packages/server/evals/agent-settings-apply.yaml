@@ -1,0 +1,27 @@
+name: agent-settings-apply
+description: An agent's persona, extra rules and tool settings reach the model; a disabled tool is never offered.
+research: true
+agent:
+  name: Demo Shoes
+  prompt:
+    persona: You are Sam, the fitting expert at {store}.
+    instructions:
+      - Prices are in US dollars.
+  tools:
+    research_reviews: {enabled: false}
+    research_model_sizing:
+      instructions: Use research_model_sizing for every fit question.
+turns:
+  - user: Does the Runner 530 run small?
+    script:
+      - [research_model_sizing, {brand: New Balance, model: "530"}]
+    reply: It runs about half a size small, so 43.5 if you usually wear 43.
+    expect:
+      tools_offered: [research_model_sizing]
+      tools_not_offered: [research_reviews]
+      tools_called: [research_model_sizing]
+      events: [size_advice]
+      instructions_contain:
+        - You are Sam, the fitting expert at Demo Shoes.
+        - Prices are in US dollars.
+        - Use research_model_sizing for every fit question.

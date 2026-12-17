@@ -1,11 +1,14 @@
-"""In-memory fakes for every port: tests run with zero network calls."""
+"""In-memory fakes for every port, so tests (the assistant's and plugins') run with zero network
+calls.
+"""
 
 from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Any
 
-from agentsku_assistant.domain.models import (
+from ..domain.models import (
+    Capability,
     CatalogQuery,
     GroundedSnippet,
     MerchantConfig,
@@ -20,7 +23,7 @@ from agentsku_assistant.domain.models import (
     Thread,
     Turn,
 )
-from agentsku_assistant.ports import GroundedReviews, PortError, ToolSpec, Usage
+from ..ports import GroundedReviews, PortError, ToolSpec, Usage
 
 
 def product(
@@ -76,17 +79,19 @@ class FakeCatalog:
 
     products: dict[str, list[Product]] = field(default_factory=dict)
     caps: StoreCapabilities = field(
-        default_factory=lambda: StoreCapabilities(catalog=True, checkout=False)
+        default_factory=lambda: StoreCapabilities.of(Capability.CATALOG)
     )
     failing: set[str] = field(default_factory=set)
     searches: list[tuple[str, CatalogQuery]] = field(default_factory=list)
 
     async def capabilities(self, store: str) -> StoreCapabilities:
+        """`caps`, or a PortError for a failing store."""
         if store in self.failing:
             raise PortError("discovery failed")
         return self.caps
 
     async def search(self, store: str, query: CatalogQuery) -> list[Product]:
+        """Products of `store` whose title contains any word of the query."""
         self.searches.append((store, query))
         if store in self.failing:
             raise PortError(f"{store} down")
@@ -94,6 +99,7 @@ class FakeCatalog:
         return [p for p in self.products.get(store, []) if any(w in p.title.lower() for w in words)]
 
     async def lookup(self, store: str, product_id: str) -> Product | None:
+        """The product with `product_id` in `store`, or None."""
         return next((p for p in self.products.get(store, []) if p.id == product_id), None)
 
 
@@ -104,9 +110,11 @@ class MemoryCache:
     data: dict[str, Any] = field(default_factory=dict)
 
     async def get(self, key: str) -> Any | None:
+        """The stored value, or None."""
         return self.data.get(key)
 
     async def set(self, key: str, value: Any, ttl: timedelta) -> None:
+        """Store `value`; the TTL is ignored."""
         self.data[key] = value
 
 
@@ -117,10 +125,12 @@ class MemoryThreads:
     data: dict[tuple[str, str], str] = field(default_factory=dict)
 
     async def load(self, tenant: str, thread_id: str) -> Thread | None:
+        """The saved thread, or None."""
         raw = self.data.get((tenant, thread_id))
         return Thread.model_validate_json(raw) if raw else None
 
     async def save(self, thread: Thread, ttl: timedelta) -> None:
+        """Save `thread` as JSON; the TTL is ignored."""
         self.data[(thread.tenant, thread.id)] = thread.model_dump_json()
 
 
@@ -131,6 +141,7 @@ class CountingLimiter:
     hits: dict[str, int] = field(default_factory=dict)
 
     async def allow(self, key: str, limit: int, window: timedelta) -> bool:
+        """Count a hit; False beyond `limit`."""
         self.hits[key] = self.hits.get(key, 0) + 1
         return self.hits[key] <= limit
 
@@ -144,6 +155,7 @@ class FakeResearch:
     calls: list[str] = field(default_factory=list)
 
     async def reviews(self, brand: str, model: str, question: str) -> GroundedReviews:
+        """A positive summary citing one real and one invented source."""
         self.calls.append(f"reviews:{brand}:{model}")
         source = Source(title="RunRepeat", url="https://runrepeat.com/nb-530")
         summary = ReviewSummary(
@@ -160,6 +172,7 @@ class FakeResearch:
         )
 
     async def sizing(self, brand: str, model: str, constraints: str) -> SizeAdvice:
+        """Runs small by half a size."""
         self.calls.append(f"sizing:{brand}:{model}:{constraints}")
         return SizeAdvice(
             brand=brand,
@@ -191,6 +204,7 @@ class FakeSupport:
     )
 
     async def documents(self, merchant: MerchantConfig) -> list[PolicyDocument]:
+        """`docs`."""
         return self.docs
 
 
@@ -198,7 +212,9 @@ class FakeSupport:
 class ScriptedRuntime:
     """AgentRuntime that calls tools from a script, then streams fixed text.
 
-    Each script step is (tool name, args dict); results are recorded in `results`.
+    Each script step is (tool name, args dict); results are recorded in `results`, and the
+    tools offered and instructions given in the last turn in `seen_tools` and
+    `seen_instructions`.
     """
 
     script: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
@@ -218,6 +234,7 @@ class ScriptedRuntime:
         tools: Sequence[ToolSpec],
         usage: Usage,
     ) -> AsyncIterator[str]:
+        """Run the script against `tools`, then yield `reply`."""
         self.seen_tools = [t.name for t in tools]
         self.seen_history = list(history)
         self.seen_instructions = instructions

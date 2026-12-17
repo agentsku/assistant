@@ -1,0 +1,12 @@
+name: answers-from-policies
+description: Policy questions are answered from the store's own policy text, with human support offered.
+support: true
+turns:
+  - user: How long does shipping to Georgia take?
+    script:
+      - [get_support_answer, {question: shipping time to Georgia}]
+    reply: Shipping to Georgia takes 7-10 days.
+    expect:
+      tools_called: [get_support_answer]
+      events: [support_escalation]
+      reply_contains: [7-10 days]
