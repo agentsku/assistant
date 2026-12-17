@@ -1,19 +1,20 @@
-# Reference stack: FastAPI + Redis 8 + Nginx.
+# Local stack: the assistant (API + widget) and Redis.
 #   cp packages/server/tenants.example.json packages/server/tenants.json
-#   ASKU_GEMINI_API_KEY=... docker compose -f deploy/compose.yaml up --build
+#   docker compose -f deploy/compose.yaml up --build      # http://localhost:8000
 name: agentsku-assistant
 
 services:
-  assistant-api:
-    build: ../packages/server
+  assistant:
+    build: ..
+    ports:
+      - "8000:8000"
+    env_file:
+      - path: ../packages/server/.env
+        required: false
     environment:
       ASKU_REDIS_URL: redis://redis:6379/0
       ASKU_TENANTS_FILE: /config/tenants.json
-      ASKU_GEMINI_API_KEY: ${ASKU_GEMINI_API_KEY:-}
-      ASKU_UCP_AGENT_PROFILE_URL: ${ASKU_UCP_AGENT_PROFILE_URL:-https://api.agentsku.dev/.well-known/ucp}
-      ASKU_UCP_SIGNING_KEY_PEM: ${ASKU_UCP_SIGNING_KEY_PEM:-}
-      ASKU_BUYER_COUNTRY: ${ASKU_BUYER_COUNTRY:-GE}
-      ASKU_TRUSTED_PROXY_HOPS: "1"
+      ASKU_TRUSTED_PROXY_HOPS: "0"
     volumes:
       - ../packages/server/tenants.json:/config/tenants.json:ro,z
     depends_on:
@@ -22,22 +23,11 @@ services:
     restart: unless-stopped
 
   redis:
-    image: redis:8-alpine
-    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "512mb", "--maxmemory-policy", "volatile-lru"]
+    image: redis:8.12.2-alpine3.23
+    command: ["redis-server", "--appendonly", "yes"]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 2s
       retries: 10
-    restart: unless-stopped
-
-  nginx:
-    image: nginx:1.29-alpine
-    ports:
-      - "8080:80"
-    volumes:
-      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro,z
-      - ../packages/widget/dist/embed:/usr/share/nginx/widget:ro,z
-    depends_on:
-      - assistant-api
     restart: unless-stopped
