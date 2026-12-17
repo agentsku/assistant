@@ -6,10 +6,11 @@ storefront, embedded with one line and configured entirely from the AgentSKU das
 ## Embed
 
 ```html
-<script src="https://cdn.agentsku.dev/loader.js" data-key="pk_live_scoutelle" async></script>
+<script src="https://scoutelle.com/assistant/widget/loader.js" data-key="pk_live_scoutelle" async></script>
 ```
 
-That's all a merchant adds. `loader.js` (≈3 KB gz) fetches the tenant's widget settings from
+That's all a merchant adds. The API serves the widget files, so the loader finds the API from its
+own URL (`…/widget/loader.js` → `…`); `data-api` overrides it. `loader.js` (≈3 KB gz) fetches the tenant's widget settings from
 `GET /v1/config` (allowed only from the tenant's origins), paints the launcher, exposes a queueing
 `window.AgentSKU` and lazy-loads the widget bundle (≈81 KB gz, React included) on hover, focus,
 click or idle. If the key isn't enabled for the site, nothing renders.
@@ -19,6 +20,11 @@ launcher icon, "Powered by") and content (greeting, starter prompts) are the ten
 `WidgetSettings` on the server; see `packages/server/README.md`.
 
 ### Default look
+
+The launcher is the AgentSKU Assistant mark (the AgentSKU mark with an AI sparkle) in the
+cyan → mint gradient on a Midnight Ink disc, as on the AgentSKU avatar. The mark is one SVG served at
+`/widget/assistant-mark.svg` and drawn with a CSS mask, so it takes any fill: with a merchant accent
+the disc becomes the accent and the mark white or ink by contrast. A `launcher_icon_url` replaces it.
 
 The AgentSKU palette: Deep Slate canvas, Night Surface tiles, Midnight Ink header, Ice White / Mist
 text, Cool Silver metadata, and the Electric Cyan → Emerald Mint gradient on the launcher, send,
@@ -54,6 +60,7 @@ pnpm dev          # playground at :3000 with a mock API: ?open&ask=..., ?mode=li
                   # or a real server: ?live&api=http://localhost:8000&key=pk_test_local
 pnpm verify       # biome + tsc + vitest
 pnpm build        # dist/embed: loader.js, widget.[hash].js (+ .gz); fails over the size budgets
+                  # (the root Dockerfile runs this and the API serves the files at /widget/)
 ```
 
 ## Layout

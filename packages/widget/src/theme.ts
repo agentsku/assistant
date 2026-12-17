@@ -50,12 +50,47 @@ export function brand(accent: string | null, dark: boolean): { fill: string; on:
 	return { fill: `linear-gradient(${ANGLE}, ${p.start}, ${p.end})`, on: onColor(p.start) };
 }
 
+/**
+ * The launcher: by default the AgentSKU avatar look (a Midnight Ink disc, the neon gradient
+ * Assistant mark, a faint cyan glow at the brand's 15% opacity) in both modes, since the disc is
+ * its own dark background. A merchant accent fills the disc instead, with a contrast-picked mark.
+ */
+export function launcher(accent: string | null): {
+	background: string;
+	mark: string;
+	fg: string;
+	shadow: string;
+} {
+	if (accent) {
+		const on = onColor(accent);
+		return {
+			background: accent,
+			mark: on,
+			fg: on,
+			shadow: "0 10px 15px -3px rgb(0 0 0 / 0.3), 0 4px 6px -4px rgb(0 0 0 / 0.3)",
+		};
+	}
+	const p = PALETTE.dark;
+	return {
+		background: p.header,
+		mark: `linear-gradient(${ANGLE}, ${p.start}, ${p.end})`,
+		fg: p.fg2,
+		shadow:
+			"0 0 0 1px rgb(0 242 254 / 0.22), 0 10px 28px -6px rgb(0 242 254 / 0.15), 0 8px 12px -6px rgb(0 0 0 / 0.35)",
+	};
+}
+
 /** Every theme token for `config` as CSS custom properties. */
 export function themeVars(config: WidgetConfig, dark: boolean): Record<string, string> {
 	const p = dark ? PALETTE.dark : PALETTE.light;
 	const { fill, on } = brand(config.appearance.accent, dark);
 	const accent = config.appearance.accent ?? p.start;
+	const button = launcher(config.appearance.accent);
 	return {
+		"--asku-launcher-bg": button.background,
+		"--asku-launcher-mark": button.mark,
+		"--asku-launcher-fg": button.fg,
+		"--asku-launcher-shadow": button.shadow,
 		"--asku-brand": fill,
 		"--asku-on-brand": on,
 		"--asku-accent": accent,

@@ -11,18 +11,15 @@ import { createStub } from "./boot";
 import { embedOptions, resolveConfig } from "./config";
 import type { PublicConfig } from "./protocol";
 import { adoptStyles } from "./shadow";
-import { brand, prefersDark } from "./theme";
+import { launcher } from "./theme";
 
 declare const __WIDGET_FILE__: string;
-
-const ICON =
-	'<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/><path d="M8.5 11h.01M12 11h.01M15.5 11h.01"/></svg>';
 
 async function boot(): Promise<void> {
 	if (window.AgentSKU?._boot) return;
 	const script = document.currentScript as HTMLScriptElement | null;
 	const scriptSrc = script?.src || location.href;
-	const embed = embedOptions(script?.dataset ?? {});
+	const embed = embedOptions(script?.dataset ?? {}, script?.src);
 	const api = createStub({ embed, remote: null, launcher: null });
 	window.AgentSKU = api;
 	if (!embed.key) {
@@ -34,7 +31,8 @@ async function boot(): Promise<void> {
 	try {
 		const response = await fetch(
 			`${embed.apiBase}/v1/config?key=${encodeURIComponent(embed.key)}`,
-			{ credentials: "omit" },
+			// Same-origin GETs carry no Origin header; the API falls back to the Referer's origin.
+			{ credentials: "omit", referrerPolicy: "origin" },
 		);
 		if (!response.ok) throw new Error(`HTTP ${response.status}`);
 		remote = (await response.json()) as PublicConfig;
@@ -44,14 +42,15 @@ async function boot(): Promise<void> {
 	}
 	api._boot.remote = remote;
 	const config = resolveConfig(embed, remote);
-	const fill = brand(config.appearance.accent, prefersDark(config.appearance.mode));
+	const look = launcher(config.appearance.accent);
+	const mark = new URL("./assistant-mark.svg", scriptSrc).href;
 
 	const host = document.createElement("agentsku-launcher");
 	const shadow = host.attachShadow({ mode: "closed" });
 	const side = config.appearance.position === "bottom-left" ? "left" : "right";
 	adoptStyles(
 		shadow,
-		`:host{all:initial}button{position:fixed;${side}:20px;bottom:calc(${config.appearance.offsetBottom} + env(safe-area-inset-bottom));z-index:2147483000;width:56px;height:56px;border:0;border-radius:50%;padding:0;display:grid;place-items:center;overflow:hidden;cursor:pointer;background:${fill.fill};color:${fill.on};box-shadow:0 10px 15px -3px rgb(0 0 0/.3),0 4px 6px -4px rgb(0 0 0/.3)}img{width:100%;height:100%;object-fit:cover}`,
+		`:host{all:initial}button{position:fixed;${side}:20px;bottom:calc(${config.appearance.offsetBottom} + env(safe-area-inset-bottom));z-index:2147483000;width:56px;height:56px;border:0;border-radius:50%;padding:0;display:grid;place-items:center;overflow:hidden;cursor:pointer;background:${look.background};box-shadow:${look.shadow}}img{width:100%;height:100%;object-fit:cover}span{width:36px;height:36px;background:${look.mark};-webkit-mask:url("${mark}") center/contain no-repeat;mask:url("${mark}") center/contain no-repeat}`,
 	);
 	const button = document.createElement("button");
 	button.type = "button";
@@ -63,7 +62,7 @@ async function boot(): Promise<void> {
 		img.alt = "";
 		button.append(img);
 	} else {
-		button.innerHTML = ICON;
+		button.append(document.createElement("span"));
 	}
 	shadow.append(button);
 	api._boot.launcher = host;

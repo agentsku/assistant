@@ -14,7 +14,10 @@ export async function start(): Promise<AgentSKUElement | null> {
 	const api =
 		window.AgentSKU ??
 		createStub({
-			embed: embedOptions((document.currentScript as HTMLScriptElement | null)?.dataset ?? {}),
+			embed: embedOptions(
+				(document.currentScript as HTMLScriptElement | null)?.dataset ?? {},
+				(document.currentScript as HTMLScriptElement | null)?.src,
+			),
 			remote: null,
 			launcher: null,
 		});

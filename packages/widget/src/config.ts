@@ -68,11 +68,21 @@ export function safeApiBase(url: unknown): string | null {
 	}
 }
 
-/** The embed options a <script data-key data-api> tag declares. */
-export function embedOptions(dataset: DOMStringMap): EmbedOptions {
+/** The AgentSKU Assistant mark, served next to the widget (a mask shape; color comes from CSS). */
+export function markUrl(apiBase: string): string {
+	return `${apiBase}/widget/assistant-mark.svg`;
+}
+
+/**
+ * The embed options a <script data-key> tag declares. The API is `data-api` when given; otherwise
+ * it is where the loader itself is served from (`…/widget/loader.js` → `…`), since the API serves
+ * the widget; otherwise the AgentSKU API.
+ */
+export function embedOptions(dataset: DOMStringMap, scriptSrc?: string): EmbedOptions {
+	const served = scriptSrc?.match(/^(.*)\/widget\/loader\.js(?:[?#].*)?$/)?.[1];
 	return {
 		key: (dataset.key ?? "").trim().slice(0, 128),
-		apiBase: safeApiBase(dataset.api) ?? DEFAULT_API,
+		apiBase: safeApiBase(dataset.api) ?? safeApiBase(served) ?? DEFAULT_API,
 	};
 }
 

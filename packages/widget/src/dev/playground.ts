@@ -16,9 +16,7 @@ if (lang) document.documentElement.lang = lang;
 window.AgentSKU = createStub({
 	embed: {
 		key: params.get("key") ?? "pk_test_local",
-		apiBase:
-			safeApiBase(params.get("api")) ??
-			(live ? "http://localhost:8000" : "https://api.agentsku.dev"),
+		apiBase: safeApiBase(params.get("api")) ?? (live ? "http://localhost:8000" : location.origin),
 	},
 	remote: null,
 	launcher: null,

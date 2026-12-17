@@ -4,6 +4,15 @@
  */
 import type { ProductCard, ServerEvent } from "../protocol";
 
+/** Real product photos (Wikimedia Commons) of different aspect ratios, plus a broken URL. */
+const WM = "https://thumb.wikimedia.org/wikipedia/commons/thumb";
+const IMAGES: Record<string, string | null> = {
+	"nb-530": `${WM}/f/f0/Reebok_Royal_Glide_Ripple_Clip_shoe.jpg/960px-Reebok_Royal_Glide_Ripple_Clip_shoe.jpg`,
+	"nb-574": `${WM}/a/a6/Converse_Jack_Purcell_sneakers_on_white_canvas.jpg/960px-Converse_Jack_Purcell_sneakers_on_white_canvas.jpg`,
+	"nb-990": `${WM}/a/a6/Sneaker.png/960px-Sneaker.png`,
+	"nb-327": "https://upload.wikimedia.org/does-not-exist.jpg",
+};
+
 const shoe = (
 	id: string,
 	title: string,
@@ -22,7 +31,7 @@ const shoe = (
 	compareAtPrice: compare,
 	currency: "USD",
 	discountPct: compare ? Math.round((100 * (compare - price)) / compare) : null,
-	imageUrl: null,
+	imageUrl: IMAGES[id] ?? null,
 	sizes,
 	sizeVariants: sizes.map((size) => ({ size, variantId: `${id}-${size}` })),
 	badges: compare ? ["Verified deal"] : [],
@@ -88,13 +97,15 @@ function script(message: string): ServerEvent[] {
 		{ type: "status", label: "Searching store catalog..." },
 		{
 			type: "product_cards",
-			items: [
+			items: ((items: ProductCard[]) =>
+				new URLSearchParams(location.search).has("reverse") ? items.reverse() : items)([
 				shoe("nb-530", "New Balance 530 White Silver Navy", 8999, 11999, ["42", "43", "44"]),
 				shoe("nb-574", "New Balance 574 Core Grey", 9499, null, ["43"]),
 				shoe("nb-990", "New Balance 990v6 Made in USA", 19999, 21999, ["41", "43", "45"]),
-			],
+				shoe("nb-327", "New Balance 327 Moonbeam", 7999, null, ["43", "44"]),
+			]),
 		},
-		{ type: "text_delta", delta: "I found **3 options** in EU 43. " },
+		{ type: "text_delta", delta: "I found **4 options** in EU 43. " },
 		{ type: "text_delta", delta: "The 530 is the best deal right now at 25% off." },
 	];
 }

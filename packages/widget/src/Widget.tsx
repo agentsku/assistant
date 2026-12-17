@@ -104,17 +104,17 @@ export function Widget({
 		[open, send, setOpenAndEmit, chat.reset],
 	);
 
+	const wasOpen = useRef(open);
 	useEffect(() => {
 		if (open) input.current?.focus({ preventScroll: true });
+		else if (wasOpen.current) launcher.current?.focus({ preventScroll: true });
+		wasOpen.current = open;
 	}, [open]);
 
 	useEffect(() => {
 		if (!open) return;
 		const onKey = (e: KeyboardEvent) => {
-			if (e.key === "Escape") {
-				setOpenAndEmit(false);
-				launcher.current?.focus();
-			}
+			if (e.key === "Escape") setOpenAndEmit(false);
 		};
 		const root = panel.current?.getRootNode() ?? document;
 		root.addEventListener("keydown", onKey as EventListener);

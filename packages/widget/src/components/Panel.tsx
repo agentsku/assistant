@@ -1,6 +1,7 @@
-import type { ReactNode, Ref } from "react";
+import { type ReactNode, type Ref, useImperativeHandle, useRef } from "react";
 import { useWidget } from "../context";
 import { CloseIcon, RefreshIcon } from "./icons";
+import { useFocusTrap } from "./useFocusTrap";
 
 /**
  * The assistant surface: a floating modal on desktop, a bottom sheet (85dvh) or fullscreen drawer
@@ -20,6 +21,9 @@ export function Panel({
 	ref?: Ref<HTMLDivElement>;
 }) {
 	const { config, t } = useWidget();
+	const dialog = useRef<HTMLDivElement>(null);
+	useImperativeHandle(ref, () => dialog.current as HTMLDivElement, []);
+	useFocusTrap(dialog, mobile);
 	const left = config.appearance.position === "bottom-left";
 	const title = config.name || t.open;
 	const frame = mobile
@@ -38,7 +42,7 @@ export function Panel({
 				/>
 			)}
 			<div
-				ref={ref}
+				ref={dialog}
 				role="dialog"
 				aria-modal={mobile}
 				aria-label={title}

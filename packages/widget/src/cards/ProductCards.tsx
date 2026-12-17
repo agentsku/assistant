@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { ImageIcon } from "../components/icons";
 import { safeUrl } from "../config";
 import { useWidget } from "../context";
 import { formatMoney } from "../format";
@@ -37,8 +38,9 @@ export function ProductCardView({ product }: { product: ProductCard }) {
 		product.sizeVariants.length === 1 ? (product.sizeVariants[0]?.size ?? null) : null,
 	);
 	const [busy, setBusy] = useState(false);
+	const [broken, setBroken] = useState(false);
 	const url = safeUrl(product.url);
-	const image = safeUrl(product.imageUrl);
+	const image = broken ? null : safeUrl(product.imageUrl);
 	const hasSizes = product.sizeVariants.length > 0;
 	const variantId = hasSizes
 		? (product.sizeVariants.find((v) => v.size === size)?.variantId ?? null)
@@ -63,17 +65,23 @@ export function ProductCardView({ product }: { product: ProductCard }) {
 					e.preventDefault();
 					actions.openProduct(product);
 				}}
-				className="block relative h-32 bg-line"
+				className="relative grid h-36 place-items-center overflow-hidden bg-raised"
 				aria-label={product.title}
 			>
-				{image && (
+				{image ? (
 					<img
 						src={image}
 						alt=""
 						loading="lazy"
 						decoding="async"
+						referrerPolicy="no-referrer"
+						onError={() => setBroken(true)}
 						className="size-full object-cover"
 					/>
+				) : (
+					<span className="grid size-full place-items-center bg-line text-muted" aria-hidden>
+						<ImageIcon />
+					</span>
 				)}
 				{product.discountPct ? (
 					<span className="absolute top-2 start-2 rounded-full bg-brand text-on-brand px-2 py-0.5 text-xs font-semibold">

@@ -8,7 +8,7 @@ import {
 	safeApiBase,
 	safeUrl,
 } from "../src/config";
-import { brand, PALETTE, themeVars } from "../src/theme";
+import { brand, launcher, PALETTE, themeVars } from "../src/theme";
 import { remote } from "./fakes";
 
 const EMBED = { key: "pk_test_shop", apiBase: DEFAULT_API };
@@ -23,6 +23,21 @@ describe("embed options", () => {
 		expect(embedOptions(el.dataset).apiBase).toBe("http://localhost:8000");
 		el.dataset.api = "http://evil.example";
 		expect(embedOptions(el.dataset).apiBase).toBe(DEFAULT_API);
+	});
+
+	it("defaults the API to where the loader is served from", () => {
+		const loader = "https://scoutelle.com/assistant/widget/loader.js";
+		expect(embedOptions({ key: "k" }, loader).apiBase).toBe("https://scoutelle.com/assistant");
+		expect(embedOptions({ key: "k" }, "https://x.example/widget/loader.js?v=2").apiBase).toBe(
+			"https://x.example",
+		);
+		expect(embedOptions({ key: "k", api: "https://api.example" }, loader).apiBase).toBe(
+			"https://api.example",
+		);
+		expect(embedOptions({ key: "k" }, "https://cdn.example/loader.js").apiBase).toBe(DEFAULT_API);
+		expect(embedOptions({ key: "k" }, "http://evil.example/widget/loader.js").apiBase).toBe(
+			DEFAULT_API,
+		);
 	});
 });
 
@@ -129,6 +144,17 @@ describe("AgentSKU palette", () => {
 		expect(contrast("#0096B4", "#FFFFFF")).toBeLessThan(4.5);
 		expect(light["--asku-accent-text"]).toContain("color-mix");
 		expect(light["color-scheme"]).toBe("light");
+	});
+
+	it("gives the launcher the AgentSKU avatar look unless a merchant accent is set", () => {
+		const brandLook = launcher(null);
+		expect(brandLook.background).toBe("#060911");
+		expect(brandLook.mark).toBe("linear-gradient(72deg, #00F2FE, #00F5A0)");
+		expect(brandLook.shadow).toContain("rgb(0 242 254 / 0.15)");
+		expect(launcher("#e11d48")).toMatchObject({ background: "#e11d48", mark: "#ffffff" });
+		expect(launcher("#ffd60a")).toMatchObject({ mark: "#060911", fg: "#060911" });
+		const vars = themeVars(resolveConfig(EMBED, null), false);
+		expect(vars["--asku-launcher-bg"]).toBe("#060911");
 	});
 
 	it("picks white or ink by contrast", () => {

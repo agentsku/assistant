@@ -95,7 +95,7 @@ export class HttpTransport implements AssistantTransport {
 		try {
 			const response = await this.fetchImpl(
 				`${this.apiBase}/v1/config?key=${encodeURIComponent(this.key)}`,
-				{ credentials: "omit" },
+				{ credentials: "omit", referrerPolicy: "origin" },
 			);
 			return response.ok ? ((await response.json()) as PublicConfig) : null;
 		} catch {

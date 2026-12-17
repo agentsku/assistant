@@ -2,9 +2,10 @@
  * Production build: two outputs from one source tree.
  *   dist/embed/widget.[hash].js  the lazy widget bundle (IIFE, React + CSS inlined)
  *   dist/embed/loader.js         the <5 KB facade, pointing at the hashed widget file
+ *   dist/embed/assistant-mark.svg the AgentSKU Assistant mark the launcher draws (CSS mask)
  * Then gzip siblings for Nginx gzip_static, and size budgets that fail the build when exceeded.
  */
-import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import tailwindcss from "@tailwindcss/vite";
@@ -20,6 +21,7 @@ const base = (overrides: InlineConfig): InlineConfig => ({
 	configFile: false,
 	root,
 	logLevel: "warn",
+	publicDir: false,
 	plugins: [tailwindcss(), react()],
 	define: { "process.env.NODE_ENV": JSON.stringify("production") },
 	...overrides,
@@ -69,8 +71,17 @@ await build(
 	}),
 );
 
+copyFileSync(join(root, "public/widget/assistant-mark.svg"), join(embedDir, "assistant-mark.svg"));
+
 let failed = false;
 for (const file of readdirSync(embedDir)) {
+	if (file === "assistant-mark.svg") {
+		writeFileSync(
+			join(embedDir, `${file}.gz`),
+			gzipSync(readFileSync(join(embedDir, file)), { level: 9 }),
+		);
+		continue;
+	}
 	if (!file.endsWith(".js")) continue;
 	const bytes = readFileSync(join(embedDir, file));
 	const gz = gzipSync(bytes, { level: 9 });
