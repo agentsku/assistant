@@ -1,0 +1,145 @@
+from agentsku_assistant.domain import keys
+from agentsku_assistant.domain.models import (
+    GroundedSnippet,
+    PolicyDocument,
+    ReviewSummary,
+    Source,
+    Thread,
+    Turn,
+)
+from agentsku_assistant.domain.policies import (
+    connected_search_allowed,
+    detect_locale,
+    enforce_grounding,
+    rank_policy_passages,
+    review_count_is_grounded,
+    safe_https_url,
+    same_site,
+)
+from agentsku_assistant.domain.prompts import instructions
+from agentsku_assistant.schemas import ProductCard, ProductCardsEvent, encode_sse
+
+from .fakes import merchant, product
+
+SRC = Source(title="RunRepeat", url="https://runrepeat.com/x")
+
+
+def snip(text: str, source: Source = SRC) -> GroundedSnippet:
+    return GroundedSnippet(text=text, source=source)
+
+
+def test_safe_https_url_rejects_unsafe_schemes() -> None:
+    assert safe_https_url("https://shop.example/p/1") == "https://shop.example/p/1"
+    for bad in (
+        "javascript:alert(1)",
+        "data:text/html,<b>x</b>",
+        "http://shop.example/",
+        "//shop.example/x",
+        "https://user:pw@shop.example/",
+        "https:///nohost",
+        None,
+        42,
+    ):
+        assert safe_https_url(bad) is None
+
+
+def test_same_site_accepts_subdomains_only() -> None:
+    assert same_site("https://www.shop.example/a", "shop.example")
+    assert same_site("https://shop.example/a", "www.shop.example")
+    assert not same_site("https://evilshop.example/a", "shop.example")
+
+
+def test_review_count_must_appear_verbatim_in_a_snippet() -> None:
+    assert review_count_is_grounded("~420 reviews on RunRepeat", [snip("about 420 reviews")])
+    assert review_count_is_grounded("1,200 reviews", [snip("over 1200 ratings")])
+    assert not review_count_is_grounded("500 reviews", [snip("about 420 reviews")])
+    assert not review_count_is_grounded("many reviews", [snip("420")])
+    assert not review_count_is_grounded(None, [snip("420")])
+
+
+def test_enforce_grounding_drops_invented_counts_and_sources() -> None:
+    summary = ReviewSummary(
+        brand="NB",
+        model="530",
+        sentiment="positive",
+        review_count_text="9,999 reviews",
+        sources=(SRC, Source(title="Invented", url="https://nowhere.example")),
+    )
+    out = enforce_grounding(summary, [snip("420 reviews")])
+    assert out.review_count_text is None
+    assert out.sources == (SRC,)
+
+
+def test_enforce_grounding_falls_back_to_cited_sources() -> None:
+    summary = ReviewSummary(brand="NB", model="530", sentiment="mixed")
+    assert enforce_grounding(summary, [snip("a"), snip("b")]).sources == (SRC,)
+
+
+def test_detect_locale() -> None:
+    assert detect_locale("გამარჯობა, მინდა ბოტასები", None, "en") == "ka"
+    assert detect_locale("hello", "auto", "en") == "en"
+    assert detect_locale("hello", "ka", "en") == "ka"
+
+
+def test_permission_gate_requires_pending_offer() -> None:
+    thread = Thread(id="t", tenant="pk")
+    assert not connected_search_allowed(thread)
+    thread.pending_connected_search = "nike pegasus"
+    assert connected_search_allowed(thread)
+
+
+def test_rank_policy_passages_prefers_overlap() -> None:
+    docs = [
+        PolicyDocument(title="Returns", url="https://s/r", text="Returns within 14 days."),
+        PolicyDocument(title="Shipping", url="https://s/s", text="Shipping to Georgia: 7 days."),
+    ]
+    top = rank_policy_passages(docs, "how long is shipping to georgia?")
+    assert top[0].title == "Shipping"
+    assert rank_policy_passages(docs, "zzz") == []
+
+
+def test_thread_window() -> None:
+    thread = Thread(
+        id="t", tenant="pk", turns=[Turn(role="user", content=str(i)) for i in range(5)]
+    )
+    assert [t.content for t in thread.window(2)] == ["3", "4"]
+    assert thread.window(0) == []
+
+
+def test_keys_are_prefixed_and_normalized() -> None:
+    assert (
+        keys.research("reviews", "New Balance", "530 v2")
+        == "asku:research:reviews:new-balance:530-v2"
+    )
+    assert keys.ucp_profile("Shop.Example") == "asku:ucp:profile:shop.example"
+
+
+def test_product_card_uses_cheapest_in_stock_variant_and_discount() -> None:
+    card = ProductCard.from_product(product())
+    assert card.variant_id == "p1-42"
+    assert card.price == 12000
+    assert card.discount_pct == 20
+    assert card.sizes == ["42", "43"]
+    assert card.url == "https://shop.example/p/p1"
+
+
+def test_product_card_strips_unsafe_urls() -> None:
+    p = product().model_copy(update={"url": "javascript:alert(1)", "image_url": "http://x/y.png"})
+    card = ProductCard.from_product(p)
+    assert card.url is None
+    assert card.image_url is None
+
+
+def test_sse_frames_are_camel_case() -> None:
+    frame = encode_sse(ProductCardsEvent(items=[ProductCard.from_product(product())])).decode()
+    assert frame.startswith("event: product_cards\ndata: ")
+    assert '"variantId":"p1-42"' in frame
+    assert '"type"' not in frame
+    assert frame.endswith("\n\n")
+
+
+def test_instructions_follow_bound_tools() -> None:
+    text = instructions(merchant(), "ka", frozenset({"search_catalog"}))
+    assert "Georgian" in text
+    assert "search_catalog" in text
+    assert "research_reviews" not in text

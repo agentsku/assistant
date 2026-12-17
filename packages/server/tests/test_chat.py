@@ -1,0 +1,287 @@
+"""The orchestrator and tools, end to end through a scripted runtime and in-memory ports."""
+
+import asyncio
+from typing import Any
+
+import pytest
+from pydantic import BaseModel
+
+from agentsku_assistant.domain.models import CatalogQuery, Product, StoreCapabilities
+from agentsku_assistant.orchestrator import ChatService
+from agentsku_assistant.ports import PortError, ToolSpec
+from agentsku_assistant.schemas import ChatRequest
+from agentsku_assistant.tools import Ports, ToolRegistry, TurnContext, default_registry
+
+from .fakes import (
+    FakeCatalog,
+    FakeResearch,
+    FakeSupport,
+    MemoryCache,
+    MemoryThreads,
+    ScriptedRuntime,
+    merchant,
+    product,
+)
+
+
+def service(
+    runtime: ScriptedRuntime,
+    catalog: FakeCatalog | None = None,
+    *,
+    research: FakeResearch | None = None,
+    support: FakeSupport | None = None,
+    cache: MemoryCache | None = None,
+    threads: MemoryThreads | None = None,
+) -> ChatService:
+    return ChatService(
+        runtime=runtime,
+        registry=default_registry(),
+        ports=Ports(
+            catalog=catalog or FakeCatalog({"shop.example": [product()]}),
+            cache=cache or MemoryCache(),
+            research=research,
+            support=support,
+        ),
+        threads=threads or MemoryThreads(),
+    )
+
+
+async def run(
+    svc: ChatService,
+    message: str,
+    thread_id: str | None = None,
+    *,
+    tenant: dict[str, Any] | None = None,
+) -> list[Any]:
+    request = ChatRequest(message=message, thread_id=thread_id)
+    return [e async for e in svc.stream(merchant(**(tenant or {})), request)]
+
+
+def types(events: list[Any]) -> list[str]:
+    return [e.type for e in events]
+
+
+async def test_search_streams_status_cards_text_and_done() -> None:
+    runtime = ScriptedRuntime(script=[("search_catalog", {"query": "runner", "size": "43"})])
+    events = await run(service(runtime), "runner in 43")
+    assert types(events) == ["status", "product_cards", "text_delta", "text_delta", "done"]
+    assert events[1].items[0].sizes == ["42", "43"]
+    assert runtime.results[0]["products"][0]["id"] == "p1"
+    assert "url" not in runtime.results[0]["products"][0]
+    assert events[-1].usage["toolCalls"] == 1
+
+
+async def test_size_filter_excludes_out_of_stock() -> None:
+    runtime = ScriptedRuntime(script=[("search_catalog", {"query": "runner", "size": "44"})])
+    await run(service(runtime), "runner 44")
+    assert runtime.results[0]["products"] == []
+
+
+async def test_thread_persists_and_history_is_replayed() -> None:
+    threads = MemoryThreads()
+    first = ScriptedRuntime()
+    events = await run(service(first, threads=threads), "hi")
+    thread_id = events[-1].thread_id
+    second = ScriptedRuntime()
+    await run(service(second, threads=threads), "again", thread_id=thread_id)
+    assert [t.content for t in second.seen_history] == ["hi", "Here you go."]
+
+
+async def test_tools_follow_capabilities_and_configured_ports() -> None:
+    no_catalog = FakeCatalog(caps=StoreCapabilities())
+    runtime = ScriptedRuntime()
+    await run(service(runtime, no_catalog), "hello")
+    assert runtime.seen_tools == ["request_human"]
+
+    runtime = ScriptedRuntime()
+    await run(service(runtime, research=FakeResearch(), support=FakeSupport()), "hello")
+    assert runtime.seen_tools == [
+        "search_catalog",
+        "lookup_product",
+        "research_reviews",
+        "research_model_sizing",
+        "get_support_answer",
+        "request_human",
+    ]
+
+
+async def test_discovery_failure_degrades_to_support_only() -> None:
+    catalog = FakeCatalog(failing={"shop.example"})
+    runtime = ScriptedRuntime()
+    events = await run(service(runtime, catalog, support=FakeSupport()), "hello")
+    assert "search_catalog" not in runtime.seen_tools
+    assert "get_support_answer" in runtime.seen_tools
+    assert types(events)[-1] == "done"
+
+
+async def test_connected_search_requires_asking_first() -> None:
+    threads = MemoryThreads()
+    catalog = FakeCatalog(
+        {
+            "shop.example": [],
+            "partner.example": [product("x1", "partner.example", title="Pegasus 41")],
+            "slow.example": [],
+        },
+        failing={"down.example"},
+    )
+    tenant = {"connected_stores": ("partner.example", "down.example")}
+
+    first = ScriptedRuntime(script=[("search_catalog", {"query": "pegasus"})])
+    events = await run(service(first, catalog, threads=threads), "pegasus", tenant=tenant)
+    assert "search_connected_stores" not in first.seen_tools
+    assert first.results[0]["connected_stores_searchable"] is True
+    thread_id = events[-1].thread_id
+
+    second = ScriptedRuntime(script=[("search_connected_stores", {"shopper_confirmed": True})])
+    events = await run(
+        service(second, catalog, threads=threads), "yes please", thread_id, tenant=tenant
+    )
+    assert "search_connected_stores" in second.seen_tools
+    result = second.results[0]
+    assert result["stores_searched"] == 2
+    assert result["stores_answered"] == 1
+    assert [p["id"] for p in result["products"]] == ["x1"]
+    assert "product_cards" in types(events)
+
+    third = ScriptedRuntime()
+    await run(service(third, catalog, threads=threads), "ok thanks", thread_id, tenant=tenant)
+    assert "search_connected_stores" not in third.seen_tools
+
+
+async def test_connected_search_declined() -> None:
+    threads = MemoryThreads()
+    catalog = FakeCatalog({"shop.example": []})
+    tenant = {"connected_stores": ("partner.example",)}
+    events = await run(
+        service(
+            ScriptedRuntime(script=[("search_catalog", {"query": "x"})]), catalog, threads=threads
+        ),
+        "x",
+        tenant=tenant,
+    )
+    runtime = ScriptedRuntime(script=[("search_connected_stores", {"shopper_confirmed": False})])
+    await run(service(runtime, catalog, threads=threads), "no", events[-1].thread_id, tenant=tenant)
+    assert runtime.results[0] == {"searched": False}
+    assert catalog.searches == [("shop.example", catalog.searches[0][1])]
+
+
+async def test_reviews_are_grounded_and_cached() -> None:
+    research = FakeResearch()
+    cache = MemoryCache()
+    script = [("research_reviews", {"brand": "New Balance", "model": "530"})]
+    runtime = ScriptedRuntime(script=script)
+    events = await run(service(runtime, research=research, cache=cache), "reviews?")
+    summary = next(e for e in events if e.type == "review_summary")
+    assert summary.review_count_text == "~420 reviews on RunRepeat"
+    assert [s.url for s in summary.sources] == ["https://runrepeat.com/nb-530"]
+
+    await run(service(ScriptedRuntime(script=script), research=research, cache=cache), "again")
+    assert research.calls == ["reviews:New Balance:530"]
+
+
+async def test_invented_review_count_is_removed() -> None:
+    research = FakeResearch(count_text="12,000 reviews")
+    runtime = ScriptedRuntime(script=[("research_reviews", {"brand": "NB", "model": "530"})])
+    events = await run(service(runtime, research=research), "reviews?")
+    summary = next(e for e in events if e.type == "review_summary")
+    assert summary.review_count_text is None
+    assert runtime.results[0]["review_count_text"] is None
+
+
+async def test_sizing_prefers_store_fit_data() -> None:
+    research = FakeResearch()
+    fitted = product(extensions={"fit": {"verdict": "runs_large", "magnitude": "full_size"}})
+    catalog = FakeCatalog({"shop.example": [fitted]})
+    runtime = ScriptedRuntime(
+        script=[("research_model_sizing", {"brand": "NB", "model": "530", "product_id": "p1"})]
+    )
+    events = await run(service(runtime, catalog, research=research), "fit?")
+    advice = next(e for e in events if e.type == "size_advice")
+    assert (advice.verdict, advice.magnitude) == ("runs_large", "full_size")
+    assert research.calls == []
+
+
+async def test_sizing_with_constraints_always_researches() -> None:
+    research = FakeResearch()
+    cache = MemoryCache()
+    script = [
+        ("research_model_sizing", {"brand": "NB", "model": "530", "constraints": "wide feet"})
+    ]
+    for _ in range(2):
+        await run(service(ScriptedRuntime(script=script), research=research, cache=cache), "fit?")
+    assert len(research.calls) == 2
+    assert cache.data == {}
+
+
+async def test_support_answer_offers_human() -> None:
+    runtime = ScriptedRuntime(script=[("get_support_answer", {"question": "shipping to georgia?"})])
+    events = await run(service(runtime, support=FakeSupport()), "shipping?")
+    assert runtime.results[0]["passages"][0]["title"] == "Shipping"
+    escalation = next(e for e in events if e.type == "support_escalation")
+    assert escalation.url == "https://t.me/shop_support"
+
+
+async def test_lookup_refuses_unknown_store() -> None:
+    runtime = ScriptedRuntime(
+        script=[("lookup_product", {"product_id": "p1", "store": "evil.example"})]
+    )
+    await run(service(runtime), "?")
+    assert "error" in runtime.results[0]
+
+
+async def test_tool_failure_becomes_model_visible_error() -> None:
+    class Down(FakeCatalog):
+        async def search(self, store: str, query: CatalogQuery) -> list[Product]:
+            raise PortError("down")
+
+    catalog = Down()
+    runtime = ScriptedRuntime(script=[("search_catalog", {"query": "x"})])
+    events = await run(service(runtime, catalog), "x")
+    assert "unavailable" in runtime.results[0]["error"]
+    assert types(events)[-1] == "done"
+
+
+class SlowArgs(BaseModel):
+    pass
+
+
+class SlowTool:
+    name = "slow"
+
+    def applies(self, ctx: TurnContext) -> bool:
+        return True
+
+    def bind(self, ctx: TurnContext) -> ToolSpec:
+        async def handler(args: BaseModel) -> dict[str, Any]:
+            await asyncio.sleep(1)
+            return {}
+
+        return ToolSpec(
+            "slow", "slow", SlowArgs, handler, status_label="Slow...", timeout_seconds=0.01
+        )
+
+
+async def test_tool_timeout_is_reported() -> None:
+    runtime = ScriptedRuntime(script=[("slow", {})])
+    svc = ChatService(
+        runtime=runtime,
+        registry=ToolRegistry([SlowTool()]),
+        ports=Ports(catalog=FakeCatalog(), cache=MemoryCache()),
+        threads=MemoryThreads(),
+    )
+    events = await run(svc, "x")
+    assert "too long" in runtime.results[0]["error"]
+    assert types(events)[0] == "status"
+
+
+def test_registry_rejects_duplicate_names() -> None:
+    with pytest.raises(ValueError, match="duplicate"):
+        ToolRegistry([SlowTool(), SlowTool()])
+
+
+async def test_runtime_failure_emits_error_and_keeps_thread_clean() -> None:
+    threads = MemoryThreads()
+    events = await run(service(ScriptedRuntime(fail=True), threads=threads), "hi")
+    assert types(events)[-2:] == ["error", "done"]
+    saved = next(iter(threads.data.values()))
+    assert '"turns":[]' in saved

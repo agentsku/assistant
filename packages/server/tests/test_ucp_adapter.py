@@ -1,0 +1,117 @@
+"""The UCP adapter against a real agentsku-ucp MerchantApp served in-process over ASGI."""
+
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+
+import httpx2
+import pytest
+from ucp import LocalSigner, MerchantApp
+from ucp.client import UCPClient
+from ucp.testing import (
+    FakeAgentIdentity,
+    FakeCatalogPort,
+    FakeCheckoutPort,
+    FakeIdempotencyStore,
+    FakeOrderPort,
+    FakePaymentPort,
+    StaticProfileFetcher,
+)
+
+from agentsku_assistant.adapters.checkout_strategies import UCPCheckoutStrategy
+from agentsku_assistant.adapters.ucp_adapter import UCPCatalogAdapter
+from agentsku_assistant.container import agent_profile, agent_profile_document
+from agentsku_assistant.domain.models import CatalogQuery
+from agentsku_assistant.ports import CheckoutTarget, PortError
+from agentsku_assistant.settings import Settings
+
+from .fakes import MemoryCache
+
+HOST = "shop.example"
+
+
+@asynccontextmanager
+async def shop() -> AsyncGenerator[tuple[UCPCatalogAdapter, UCPClient, MemoryCache]]:
+    agent = FakeAgentIdentity.create()
+    catalog = FakeCatalogPort()
+    app = MerchantApp(
+        base_url=f"https://{HOST}",
+        signer=LocalSigner.generate(kid="shop-key-1"),
+        profile_fetcher=StaticProfileFetcher({agent.profile_url: agent.profile_document()}),
+        idempotency=FakeIdempotencyStore(),
+        catalog=catalog,
+        checkout=FakeCheckoutPort(catalog),
+        order=FakeOrderPort(),
+        payment=FakePaymentPort(),
+    )
+    cache = MemoryCache()
+    async with (
+        httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app)) as http,
+        UCPClient(
+            agent_profile_url=agent.profile_url,
+            signer=agent.key,
+            allowed_hosts=[HOST],
+            http=http,
+        ) as client,
+    ):
+        yield UCPCatalogAdapter(client, cache), client, cache
+
+
+async def test_capabilities_are_discovered_and_cached() -> None:
+    async with shop() as (adapter, _, cache):
+        caps = await adapter.capabilities(HOST)
+        assert caps.catalog
+        assert caps.checkout
+        assert not caps.ap2
+        assert cache.data["asku:ucp:profile:shop.example"]["catalog"] is True
+
+
+async def test_search_maps_ucp_items_to_products() -> None:
+    async with shop() as (adapter, _, _):
+        products = await adapter.search(HOST, CatalogQuery(query="sneakers"))
+        assert [p.title for p in products] == ["White Sneakers"]
+        sneaker = products[0]
+        assert sneaker.id == "prod-sneakers"
+        assert sneaker.store_domain == HOST
+        assert sneaker.variants[0].id == "sku-sneakers-42"
+        assert sneaker.variants[0].price_minor == 8900
+        assert sneaker.variants[0].currency == "USD"
+
+
+async def test_max_price_filters_results() -> None:
+    async with shop() as (adapter, _, _):
+        query = CatalogQuery(query="sneakers", max_price_minor=5000, currency="USD")
+        assert await adapter.search(HOST, query) == []
+
+
+async def test_lookup_returns_one_product_or_none() -> None:
+    async with shop() as (adapter, _, _):
+        product = await adapter.lookup(HOST, "prod-jacket")
+        assert product is not None
+        assert product.title == "Rain Jacket"
+        assert await adapter.lookup(HOST, "nope") is None
+
+
+async def test_unknown_host_is_refused_as_port_error() -> None:
+    async with shop() as (adapter, _, _):
+        with pytest.raises(PortError):
+            await adapter.search("other.example", CatalogQuery(query="x"))
+
+
+async def test_ucp_checkout_without_continue_url_falls_back() -> None:
+    async with shop() as (_, client, _):
+        strategy = UCPCheckoutStrategy(client)
+        target = CheckoutTarget(
+            store=HOST, product_id="prod-sneakers", variant_id="sku-sneakers-42"
+        )
+        with pytest.raises(PortError, match="continue_url") as info:
+            await strategy.checkout_url(target)
+        assert info.value.retryable is False
+
+
+async def test_signed_agent_profile_publishes_public_key() -> None:
+    signer = LocalSigner.generate(kid="asku-test")
+    document = agent_profile_document(agent_profile(Settings()), signer)
+    assert document["keys"] == [signer.public_jwk()]
+    ucp = document["ucp"]
+    assert isinstance(ucp, dict)
+    assert "dev.ucp.shopping.catalog" in ucp["capabilities"]

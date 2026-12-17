@@ -1,0 +1,125 @@
+"""Redis adapters on fakeredis, the HTTP support adapter on a mock transport, tenant files."""
+
+import json
+from collections.abc import AsyncIterator
+from datetime import timedelta
+from pathlib import Path
+
+import httpx2
+import pytest
+from fakeredis import FakeAsyncRedis
+
+from agentsku_assistant.adapters.redis_adapter import RedisCache, RedisRateLimiter, RedisThreadStore
+from agentsku_assistant.adapters.support_adapter import HttpSupportAdapter, html_to_text
+from agentsku_assistant.adapters.tenants import StaticTenantDirectory
+from agentsku_assistant.domain.models import Thread, Turn
+
+from .fakes import MemoryCache, merchant
+
+
+@pytest.fixture
+async def redis() -> AsyncIterator[FakeAsyncRedis]:
+    client = FakeAsyncRedis(decode_responses=True)
+    yield client
+    await client.aclose()
+
+
+async def test_cache_round_trips_json_with_ttl(redis: FakeAsyncRedis) -> None:
+    cache = RedisCache(redis)
+    await cache.set("asku:x", {"a": [1, 2]}, timedelta(seconds=30))
+    assert await cache.get("asku:x") == {"a": [1, 2]}
+    assert 0 < await redis.pttl("asku:x") <= 30_000
+    assert await cache.get("asku:missing") is None
+    await redis.set("asku:bad", "{not json")
+    assert await cache.get("asku:bad") is None
+
+
+async def test_threads_round_trip(redis: FakeAsyncRedis) -> None:
+    store = RedisThreadStore(redis)
+    thread = Thread(id="t1", tenant="pk_test_a", turns=[Turn(role="user", content="hi")])
+    await store.save(thread, timedelta(hours=1))
+    loaded = await store.load("pk_test_a", "t1")
+    assert loaded == thread
+    assert await store.load("pk_test_b", "t1") is None
+    await redis.set("asku:thread:pk_test_a:bad", "garbage")
+    assert await store.load("pk_test_a", "bad") is None
+
+
+async def test_rate_limiter_sliding_window(redis: FakeAsyncRedis) -> None:
+    limiter = RedisRateLimiter(redis)
+    window = timedelta(minutes=1)
+    results = [await limiter.allow("asku:ratelimit:k:ip", 3, window) for _ in range(5)]
+    assert results == [True, True, True, False, False]
+    assert await limiter.allow("asku:ratelimit:k:other", 3, window)
+
+
+def test_html_to_text_keeps_visible_text() -> None:
+    title, text = html_to_text(
+        "<html><head><title>Returns  policy</title><style>.x{}</style></head>"
+        "<body><nav>Menu</nav><h1>Returns</h1><p>Within <b>14</b> days.</p>"
+        "<script>evil()</script></body></html>"
+    )
+    assert title == "Returns policy"
+    assert text == "Returns\nWithin 14 days."
+
+
+async def test_support_fetches_same_site_pages_and_caches() -> None:
+    requested: list[str] = []
+
+    def handle(request: httpx2.Request) -> httpx2.Response:
+        requested.append(str(request.url))
+        if request.url.path == "/llms.txt":
+            return httpx2.Response(
+                200, text="# Shop\nShipping takes 7 days.", headers={"content-type": "text/plain"}
+            )
+        if request.url.path == "/policies/returns":
+            return httpx2.Response(
+                200,
+                text="<title>Returns</title><p>14 days.</p>",
+                headers={"content-type": "text/html; charset=utf-8"},
+            )
+        return httpx2.Response(404)
+
+    cache = MemoryCache()
+    tenant = merchant(
+        policy_urls=(
+            "https://shop.example/policies/returns",
+            "https://evil.example/steal",
+            "http://shop.example/insecure",
+        )
+    )
+    async with httpx2.AsyncClient(transport=httpx2.MockTransport(handle)) as http:
+        adapter = HttpSupportAdapter(http, cache)
+        docs = await adapter.documents(tenant)
+        again = await adapter.documents(tenant)
+    assert [d.title for d in docs] == ["llms.txt", "Returns"]
+    assert docs[1].text == "14 days."
+    assert again == docs
+    assert requested == ["https://shop.example/llms.txt", "https://shop.example/policies/returns"]
+
+
+async def test_tenant_file(tmp_path: Path) -> None:
+    path = tmp_path / "tenants.json"
+    path.write_text(
+        json.dumps([{"publishable_key": "pk_live_a", "store_domain": "a.example"}]),
+        encoding="utf-8",
+    )
+    tenants = StaticTenantDirectory.from_file(path)
+    found = await tenants.get("pk_live_a")
+    assert found is not None
+    assert found.store_domain == "a.example"
+    assert await tenants.get("pk_live_b") is None
+    with pytest.raises(ValueError, match="duplicate"):
+        StaticTenantDirectory([merchant(), merchant()])
+
+
+def test_blank_secrets_are_unset(monkeypatch: pytest.MonkeyPatch) -> None:
+    from agentsku_assistant.settings import Settings
+
+    monkeypatch.setenv("ASKU_GEMINI_API_KEY", "")
+    monkeypatch.setenv("ASKU_UCP_SIGNING_KEY_PEM", "  ")
+    monkeypatch.setenv("ASKU_BUYER_COUNTRY", "")
+    settings = Settings(_env_file=None)
+    assert settings.gemini_api_key is None
+    assert settings.ucp_signing_key_pem is None
+    assert settings.buyer_country is None
