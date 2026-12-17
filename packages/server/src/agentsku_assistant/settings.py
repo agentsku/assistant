@@ -2,22 +2,29 @@
 
 from functools import cache
 from pathlib import Path
+from typing import Annotated
 
 from pydantic import Field, SecretStr, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 class Settings(BaseSettings):
     """Service configuration."""
 
     model_config = SettingsConfigDict(
-        env_prefix="ASKU_", env_file=".env", extra="ignore", use_attribute_docstrings=True
+        env_prefix="ASKU_",
+        env_file=".env",
+        extra="ignore",
+        use_attribute_docstrings=True,
     )
 
     redis_url: str = "redis://localhost:6379/0"
     """Redis 8; every key lives under `asku:`, so a shared instance is safe."""
-    tenants_file: Path = Path("tenants.json")
-    """JSON array of merchant configs (publishable key, store, allowed origins...)."""
+    agents_path: Path = Path("agents")
+    """A directory of YAML agent files, one per publishable key, merged over `_defaults.yaml`."""
+    plugins: Annotated[list[str], NoDecode] = Field(default_factory=list)
+    """Names of installed `agentsku.plugins` entry points to load, e.g. ["acme"]. Only listed
+    plugins run, so installing a package never changes the agent by itself."""
 
     gemini_api_key: SecretStr | None = None
     """Gemini Developer API key (AI Studio). For development; the free tier may use prompts to
@@ -58,6 +65,14 @@ class Settings(BaseSettings):
     def gemini_configured(self) -> bool:
         """True when Gemini can be called, through Vertex AI or an API key."""
         return bool(self.gcp_project or self.gemini_api_key)
+
+    @field_validator("plugins", mode="before")
+    @classmethod
+    def _comma_separated(cls, value: object) -> object:
+        """Accept `ASKU_PLUGINS=acme,loyalty` as well as a list."""
+        if isinstance(value, str):
+            return [name.strip() for name in value.split(",") if name.strip()]
+        return value
 
     @field_validator(
         "gemini_api_key", "gcp_project", "ucp_signing_key_pem", "buyer_country", mode="before"
