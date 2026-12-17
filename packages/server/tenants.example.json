@@ -3,13 +3,40 @@
     "publishable_key": "pk_live_scoutelle",
     "store_domain": "scoutelle.com",
     "name": "Scoutelle",
-    "allowed_origins": ["https://scoutelle.com", "https://www.scoutelle.com"],
+    "allowed_origins": [
+      "https://scoutelle.com",
+      "https://www.scoutelle.com"
+    ],
     "connected_stores": [],
-    "support": { "label": "Talk to a human", "url": "https://t.me/scoutelle_support" },
+    "support": {
+      "label": "Talk to a human",
+      "url": "https://t.me/scoutelle_support"
+    },
     "policy_urls": [],
     "default_locale": "en",
     "rate_limit_per_minute": 30,
     "enrichment": false,
-    "theme": { "primary": "#0c1940", "accent": "#294dc1", "surface": "#fafbfd", "radius": "16px" }
+    "widget": {
+      "appearance": {
+        "mode": "dark",
+        "accent": null,
+        "position": "bottom-right",
+        "offset_bottom": 20,
+        "mobile_mode": "sheet"
+      },
+      "branding": {
+        "logo_url": "https://scoutelle.com/logo.svg",
+        "launcher_icon_url": null,
+        "show_powered_by": true
+      },
+      "content": {
+        "greeting": "Looking for a specific size or deal?",
+        "starter_prompts": [
+          "Find Nike running shoes in EU 43 under 300 GEL",
+          "Do New Balance 530 run small?",
+          "How does shipping to Georgia work?"
+        ]
+      }
+    }
   }
 ]

@@ -14,7 +14,6 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from ..container import Container
 from ..domain.models import MerchantConfig
-from ..domain.policies import safe_https_url
 from ..middleware.access import AccessDenied, normalize_origin
 from ..ports import CheckoutTarget, PortError
 from ..schemas import (
@@ -23,7 +22,6 @@ from ..schemas import (
     CheckoutResponse,
     ErrorEvent,
     PublicConfig,
-    SourceLink,
     encode_sse,
 )
 
@@ -103,25 +101,14 @@ def create_app(factory: ContainerFactory) -> FastAPI:
 
     @app.get("/v1/config")
     async def config(request: Request, key: str) -> Response:
-        """Remote tenant config for the widget's config pipeline."""
+        """The tenant's widget settings: the widget's only configuration source."""
         origin = request.headers.get("origin")
         try:
             merchant = await tenant(request, key)
         except AccessDenied as exc:
             return _denied(exc)
-        support = merchant.support
-        support_url = safe_https_url(str(support.url)) if support else None
-        body = PublicConfig(
-            store=merchant.store_domain,
-            name=merchant.name or merchant.store_domain,
-            locale=merchant.default_locale,
-            theme=merchant.theme,
-            support=SourceLink(title=support.label, url=support_url)
-            if support and support_url
-            else None,
-        )
         return JSONResponse(
-            body.model_dump(by_alias=True),
+            PublicConfig.from_merchant(merchant).model_dump(by_alias=True),
             headers=_cors(origin) | {"Cache-Control": "public, max-age=300"},
         )
 

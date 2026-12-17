@@ -51,7 +51,12 @@ def build_container(
 ) -> Container:
     catalog = FakeCatalog({"shop.example": [product()]})
     tenants = StaticTenantDirectory(
-        [merchant(rate_limit_per_minute=rate_limit, theme={"primary": "#0c1940"})]
+        [
+            merchant(
+                rate_limit_per_minute=rate_limit,
+                widget={"appearance": {"accent": "#ff5500"}, "content": {"greeting": "Hi!"}},
+            )
+        ]
     )
     service = ChatService(
         runtime=ScriptedRuntime(script=[("search_catalog", {"query": "runner"})]),
@@ -175,7 +180,15 @@ async def test_public_config(client: httpx2.AsyncClient) -> None:
     assert response.status_code == 200
     body = response.json()
     assert body["store"] == "shop.example"
-    assert body["theme"] == {"primary": "#0c1940"}
+    assert body["appearance"] == {
+        "mode": "dark",
+        "accent": "#ff5500",
+        "position": "bottom-right",
+        "offsetBottom": 20,
+        "mobileMode": "sheet",
+    }
+    assert body["branding"]["showPoweredBy"] is True
+    assert body["content"] == {"greeting": "Hi!", "starterPrompts": []}
     assert body["support"]["url"] == "https://t.me/shop_support"
 
 

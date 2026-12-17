@@ -10,7 +10,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
-from .domain.models import Product, ReviewSummary, SizeAdvice, Source
+from .domain.models import MerchantConfig, Product, ReviewSummary, SizeAdvice, Source
 from .domain.policies import safe_https_url
 
 
@@ -32,6 +32,13 @@ def _links(sources: tuple[Source, ...]) -> list[SourceLink]:
     return [SourceLink(title=s.title, url=url) for s in sources if (url := safe_https_url(s.url))]
 
 
+class SizeVariant(WireModel):
+    """The variant to buy for one in-stock size."""
+
+    size: str
+    variant_id: str
+
+
 class ProductCard(WireModel):
     """One product as the widget renders it."""
 
@@ -48,6 +55,7 @@ class ProductCard(WireModel):
     discount_pct: int | None
     image_url: str | None
     sizes: list[str]
+    size_variants: list[SizeVariant]
     badges: list[str]
 
     @classmethod
@@ -72,6 +80,10 @@ class ProductCard(WireModel):
             discount_pct=discount,
             image_url=safe_https_url(product.image_url),
             sizes=list(product.in_stock_sizes()),
+            size_variants=[
+                SizeVariant(size=size, variant_id=vid)
+                for size, vid in product.size_variants().items()
+            ],
             badges=list(product.badges),
         )
 
@@ -218,11 +230,59 @@ class CheckoutResponse(WireModel):
     strategy: str
 
 
+class PublicAppearance(WireModel):
+    """Appearance as the widget reads it."""
+
+    mode: str
+    accent: str | None
+    position: str
+    offset_bottom: int
+    mobile_mode: str
+
+
+class PublicBranding(WireModel):
+    """Branding as the widget reads it."""
+
+    logo_url: str | None
+    launcher_icon_url: str | None
+    show_powered_by: bool
+
+
+class PublicContent(WireModel):
+    """Content as the widget reads it."""
+
+    greeting: str
+    starter_prompts: list[str]
+
+
 class PublicConfig(WireModel):
-    """GET /v1/config: the tenant settings the widget's config pipeline may read."""
+    """GET /v1/config: the tenant's widget settings. The widget's only source of configuration."""
 
     store: str
     name: str
     locale: str
-    theme: dict[str, Any]
+    appearance: PublicAppearance
+    branding: PublicBranding
+    content: PublicContent
     support: SourceLink | None
+
+    @classmethod
+    def from_merchant(cls, merchant: MerchantConfig) -> PublicConfig:
+        """The public view of `merchant`; secrets and internals stay server-side."""
+        widget = merchant.widget
+        support = merchant.support
+        support_url = safe_https_url(str(support.url)) if support else None
+        return cls(
+            store=merchant.store_domain,
+            name=merchant.name or merchant.store_domain,
+            locale=merchant.default_locale,
+            appearance=PublicAppearance(**widget.appearance.model_dump()),
+            branding=PublicBranding(**widget.branding.model_dump()),
+            content=PublicContent(
+                greeting=widget.content.greeting,
+                starter_prompts=list(widget.content.starter_prompts),
+            ),
+            support=SourceLink(title=support.label, url=support_url)
+            if support and support_url
+            else None,
+        )

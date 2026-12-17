@@ -5,9 +5,10 @@ returns; nothing here knows a store's URL structure. Money is integer ISO 4217 m
 the UCP wire.
 """
 
-from typing import Literal
+from typing import Annotated, Literal
+from urllib.parse import urlsplit
 
-from pydantic import BaseModel, Field, HttpUrl
+from pydantic import AfterValidator, BaseModel, Field, HttpUrl
 
 type Locale = str
 """A BCP 47 language tag such as "en" or "ka"."""
@@ -15,6 +16,20 @@ type FitVerdict = Literal["true_to_size", "runs_small", "runs_large", "unknown"]
 type FitMagnitude = Literal["none", "half_size", "full_size"]
 type Sentiment = Literal["positive", "mixed", "negative", "unknown"]
 type Role = Literal["user", "assistant"]
+
+
+def _https(url: str | None) -> str | None:
+    """`url` when it is https:// with a host and no credentials; else a validation error."""
+    if url is None:
+        return None
+    parts = urlsplit(url.strip())
+    if parts.scheme != "https" or not parts.hostname or parts.username or parts.password:
+        raise ValueError("must be an https:// URL")
+    return parts.geturl()
+
+
+type HttpsUrl = Annotated[str, Field(max_length=2048), AfterValidator(_https)]
+type HexColor = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
 
 
 class ProductVariant(BaseModel, frozen=True):
@@ -54,16 +69,20 @@ class Product(BaseModel, frozen=True):
         pool = in_stock or list(self.variants)
         return min(pool, key=lambda v: v.price_minor) if pool else None
 
-    def in_stock_sizes(self) -> tuple[str, ...]:
-        """Distinct in-stock size option values, in catalog order."""
-        sizes: dict[str, None] = {}
+    def size_variants(self) -> dict[str, str]:
+        """The first in-stock variant id for each size option value, in catalog order."""
+        sizes: dict[str, str] = {}
         for variant in self.variants:
             if not variant.in_stock:
                 continue
             size = next((v for k, v in variant.options.items() if "size" in k), None)
             if size:
-                sizes.setdefault(size, None)
-        return tuple(sizes)
+                sizes.setdefault(size, variant.id)
+        return sizes
+
+    def in_stock_sizes(self) -> tuple[str, ...]:
+        """Distinct in-stock size option values, in catalog order."""
+        return tuple(self.size_variants())
 
 
 class CatalogQuery(BaseModel, frozen=True):
@@ -149,6 +168,45 @@ class SupportContact(BaseModel, frozen=True):
     url: HttpUrl | str
 
 
+class Appearance(BaseModel, frozen=True):
+    """How the widget looks. AgentSKU's own palette unless the merchant sets an accent."""
+
+    mode: Literal["dark", "light", "auto"] = "dark"
+    accent: HexColor | None = None
+    """Replaces the AgentSKU cyan-to-mint gradient with one solid brand color."""
+    position: Literal["bottom-right", "bottom-left"] = "bottom-right"
+    offset_bottom: int = Field(default=20, ge=0, le=240)
+    """Pixels above the viewport bottom, to clear sticky add-to-cart bars."""
+    mobile_mode: Literal["sheet", "fullscreen"] = "sheet"
+
+
+class Branding(BaseModel, frozen=True):
+    """The merchant's identity inside the widget."""
+
+    logo_url: HttpsUrl | None = None
+    launcher_icon_url: HttpsUrl | None = None
+    show_powered_by: bool = True
+
+
+class Content(BaseModel, frozen=True):
+    """What the widget says before the shopper does."""
+
+    greeting: str = Field(default="", max_length=160)
+    starter_prompts: tuple[Annotated[str, Field(min_length=1, max_length=120)], ...] = Field(
+        default=(), max_length=4
+    )
+
+
+class WidgetSettings(BaseModel, frozen=True):
+    """Everything the SaaS dashboard edits about a tenant's widget. The embed carries only the
+    publishable key; this is the single source of truth, validated on save.
+    """
+
+    appearance: Appearance = Appearance()
+    branding: Branding = Branding()
+    content: Content = Content()
+
+
 class MerchantConfig(BaseModel, frozen=True):
     """A tenant: one merchant's publishable key and its settings."""
 
@@ -165,8 +223,7 @@ class MerchantConfig(BaseModel, frozen=True):
     default_locale: Locale = "en"
     rate_limit_per_minute: int = Field(default=30, gt=0)
     enrichment: bool = False
-    theme: dict[str, object] = Field(default_factory=dict)
-    """Remote theme overrides served to the widget's config pipeline."""
+    widget: WidgetSettings = WidgetSettings()
 
 
 class Turn(BaseModel, frozen=True):

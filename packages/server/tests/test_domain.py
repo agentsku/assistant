@@ -120,6 +120,10 @@ def test_product_card_uses_cheapest_in_stock_variant_and_discount() -> None:
     assert card.price == 12000
     assert card.discount_pct == 20
     assert card.sizes == ["42", "43"]
+    assert [(v.size, v.variant_id) for v in card.size_variants] == [
+        ("42", "p1-42"),
+        ("43", "p1-43"),
+    ]
     assert card.url == "https://shop.example/p/p1"
 
 
@@ -134,6 +138,7 @@ def test_sse_frames_are_camel_case() -> None:
     frame = encode_sse(ProductCardsEvent(items=[ProductCard.from_product(product())])).decode()
     assert frame.startswith("event: product_cards\ndata: ")
     assert '"variantId":"p1-42"' in frame
+    assert '"sizeVariants":[{"size":"42","variantId":"p1-42"}' in frame
     assert '"type"' not in frame
     assert frame.endswith("\n\n")
 
@@ -143,3 +148,29 @@ def test_instructions_follow_bound_tools() -> None:
     assert "Georgian" in text
     assert "search_catalog" in text
     assert "research_reviews" not in text
+
+
+def test_widget_settings_are_validated_on_save() -> None:
+    import pytest
+    from pydantic import ValidationError
+
+    from agentsku_assistant.domain.models import WidgetSettings
+
+    ok = WidgetSettings.model_validate(
+        {
+            "appearance": {"mode": "light", "accent": "#00A870", "offset_bottom": 90},
+            "branding": {"logo_url": "https://shop.example/logo.svg"},
+            "content": {"starter_prompts": ["Find sneakers"]},
+        }
+    )
+    assert ok.appearance.accent == "#00A870"
+    for bad in (
+        {"appearance": {"accent": "red; x"}},
+        {"appearance": {"offset_bottom": 999}},
+        {"branding": {"logo_url": "javascript:alert(1)"}},
+        {"branding": {"launcher_icon_url": "http://insecure.example/i.png"}},
+        {"content": {"greeting": "x" * 161}},
+        {"content": {"starter_prompts": ["a", "b", "c", "d", "e"]}},
+    ):
+        with pytest.raises(ValidationError):
+            WidgetSettings.model_validate(bad)
