@@ -1,5 +1,5 @@
 # Local stack: the assistant (API + widget) and Redis.
-#   cp packages/server/tenants.example.json packages/server/tenants.json
+#   cp -r packages/server/agents.example packages/server/agents   # then edit agents/demo.yaml
 #   docker compose -f deploy/compose.yaml up --build      # http://localhost:8000
 name: agentsku-assistant
 
@@ -13,10 +13,10 @@ services:
         required: false
     environment:
       ASKU_REDIS_URL: redis://redis:6379/0
-      ASKU_TENANTS_FILE: /config/tenants.json
+      ASKU_AGENTS_PATH: /config/agents
       ASKU_TRUSTED_PROXY_HOPS: "0"
     volumes:
-      - ../packages/server/tenants.json:/config/tenants.json:ro,z
+      - ../packages/server/agents:/config/agents:ro,z
     depends_on:
       redis:
         condition: service_healthy

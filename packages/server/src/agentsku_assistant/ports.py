@@ -69,13 +69,13 @@ class CheckoutTarget:
 
 
 class CheckoutStrategy(Protocol):
-    """One way to send a shopper to checkout: link handoff, a UCP session, later AP2 mandates."""
+    """One way to send a shopper to checkout: link handoff, a UCP session, later AP2 mandates.
+
+    A strategy is tried only for stores that negotiated every capability in `requires`.
+    """
 
     name: str
-
-    def applies(self, capabilities: StoreCapabilities) -> bool:
-        """True when this strategy can serve a store with `capabilities`."""
-        ...
+    requires: frozenset[str]
 
     async def checkout_url(self, target: CheckoutTarget) -> str:
         """The https:// URL that continues the purchase."""
@@ -159,6 +159,9 @@ class ToolSpec:
 
     The handler receives validated `args_model` instances and returns JSON-serializable data for
     the model; UI events go to the turn's event sink, not through the return value.
+    `instructions` is the tool's rule in the system prompt, empty for none. `cites_sources`
+    declares that the result quotes source URLs for the model to cite (policy passages); every
+    other tool keeps URLs out of its result, which the tool contract checks.
     """
 
     name: str
@@ -167,6 +170,8 @@ class ToolSpec:
     handler: ToolHandler
     status_label: str | None = None
     timeout_seconds: float = 15.0
+    instructions: str = ""
+    cites_sources: bool = False
 
 
 @dataclass(slots=True)

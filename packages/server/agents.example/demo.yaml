@@ -1,0 +1,19 @@
+# One agent per publishable key. Copy this directory to `agents/` and point the agent at your
+# UCP store (any store serving https://<store_domain>/.well-known/ucp).
+publishable_key: pk_test_demo
+store_domain: shop.example
+name: Demo Shop
+allowed_origins:
+  - http://localhost:3000
+  - http://localhost:8000
+
+support:
+  label: Talk to a human
+  url: https://shop.example/contact
+
+widget:
+  content:
+    greeting: How can I help you shop today?
+    starter_prompts:
+      - Find running shoes in size 43
+      - How does shipping work?

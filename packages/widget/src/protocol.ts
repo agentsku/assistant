@@ -52,6 +52,32 @@ export interface SupportEscalation {
 	url: string;
 }
 
+/**
+ * A button on a generic card. `link` opens `url`, `message` sends `message` as the shopper's next
+ * message, `host` only reports `card_action` (by `name`) for the host page to handle. Every kind
+ * reports `card_action` first; the host's preventDefault() skips the default.
+ */
+export interface CardAction {
+	kind: "link" | "message" | "host";
+	label: string;
+	url: string | null;
+	message: string | null;
+	name: string | null;
+}
+
+/** The generic card any server tool can emit, rendered without knowing the tool. */
+export interface GenericCard {
+	id: string | null;
+	title: string;
+	subtitle: string;
+	body: string;
+	imageUrl: string | null;
+	badges: string[];
+	fields: { label: string; value: string }[];
+	actions: CardAction[];
+	sources: SourceLink[];
+}
+
 export type ServerEvent =
 	| { type: "status"; label: string }
 	| { type: "text_delta"; delta: string }
@@ -59,13 +85,42 @@ export type ServerEvent =
 	| ({ type: "size_advice" } & SizeAdvice)
 	| ({ type: "review_summary" } & ReviewSummary)
 	| ({ type: "support_escalation" } & SupportEscalation)
+	| ({ type: "card" } & GenericCard)
 	| { type: "error"; code: string; message: string; retryable: boolean }
 	| { type: "done"; threadId: string; usage: Record<string, number> };
 
-export type CardEvent = Extract<
-	ServerEvent,
-	{ type: "product_cards" | "size_advice" | "review_summary" | "support_escalation" }
->;
+/**
+ * Events rendered as cards, in one place: the SSE parser accepts them, the reducer adds them to the
+ * reply, and `cards/registry.ts` must have a renderer for each (the type checker enforces it). A new
+ * card type is added here and to `ServerEvent`; the server's tests check this list against its own.
+ */
+export const CARD_TYPES = [
+	"product_cards",
+	"size_advice",
+	"review_summary",
+	"support_escalation",
+	"card",
+] as const satisfies readonly ServerEvent["type"][];
+
+export type CardType = (typeof CARD_TYPES)[number];
+export type CardEvent = Extract<ServerEvent, { type: CardType }>;
+
+/** Every event type the widget understands; the SSE parser drops anything else. */
+export const EVENT_TYPES: ReadonlySet<string> = new Set<ServerEvent["type"]>([
+	"status",
+	"text_delta",
+	"error",
+	"done",
+	...CARD_TYPES,
+]);
+
+/** True when `event` is rendered as a card. */
+export function isCardEvent(event: ServerEvent): event is CardEvent {
+	return (CARD_TYPES as readonly string[]).includes(event.type);
+}
+
+/** One card event by its type, e.g. CardOf<"card"> for a generic card. */
+export type CardOf<T extends CardEvent["type"]> = Extract<CardEvent, { type: T }>;
 
 /** GET /v1/config: the tenant's widget settings, edited in the AgentSKU dashboard. */
 export interface PublicConfig {

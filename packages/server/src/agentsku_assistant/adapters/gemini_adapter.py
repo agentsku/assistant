@@ -13,7 +13,7 @@ import httpx2
 from google import genai
 from google.auth.credentials import Credentials
 from google.genai import errors, types
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from ..domain.models import (
     FitMagnitude,
@@ -211,7 +211,10 @@ class GeminiResearchAdapter:
         )
         if not response.text:
             raise PortError("research extraction returned nothing")
-        return schema.model_validate_json(response.text)
+        try:
+            return schema.model_validate_json(response.text)
+        except ValidationError as exc:
+            raise PortError(f"research extraction returned invalid {schema.__name__}") from exc
 
     async def _generate(
         self, contents: str, config: types.GenerateContentConfig

@@ -3,7 +3,7 @@
 from .catalog import LookupProduct, SearchCatalog
 from .connected import SearchConnectedStores
 from .context import Ports, TurnContext
-from .registry import ToolPlugin, ToolRegistry
+from .registry import Requires, Tool, ToolPlugin, ToolRegistry
 from .research import ResearchModelSizing, ResearchReviews
 from .support import GetSupportAnswer, RequestHuman
 
@@ -12,10 +12,12 @@ __all__ = [
     "LookupProduct",
     "Ports",
     "RequestHuman",
+    "Requires",
     "ResearchModelSizing",
     "ResearchReviews",
     "SearchCatalog",
     "SearchConnectedStores",
+    "Tool",
     "ToolPlugin",
     "ToolRegistry",
     "TurnContext",

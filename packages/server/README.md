@@ -4,11 +4,15 @@ The AgentSKU Assistant API: a store-agnostic AI shopping and support agent for a
 serves the Universal Commerce Protocol (`UCP 2026-08-25`) at `/.well-known/ucp`. Python 3.15,
 FastAPI, PydanticAI, Redis 8, streamed to the widget over Server-Sent Events.
 
+It is a framework as much as a service: each agent is a YAML file, commerce tools bind to the UCP
+capabilities a store negotiates, and plugins add or override tools and hooks without touching the
+core (see [Extending](#extending)).
+
 ## Run it
 
 ```bash
 uv sync
-cp tenants.example.json tenants.json   # one entry per merchant publishable key
+cp -r agents.example agents            # one YAML file per agent (publishable key)
 cp .env.example .env                   # ASKU_GEMINI_API_KEY (dev) or ASKU_GCP_PROJECT (Vertex AI)
 uv run agentsku-assistant              # http://localhost:8000
 ```
@@ -36,12 +40,15 @@ src/agentsku_assistant/
 ├── domain/          pure models, policies (URL safety, grounding, permission gate, locale), prompts, Redis keys
 ├── ports.py         CatalogPort, CheckoutStrategy, ResearchPort, SupportPort, CachePort, ThreadStore,
 │                    RateLimiter, TenantDirectory, EnrichmentPort, AgentRuntime (the LLM port)
-├── schemas.py       typed SSE events and request bodies (camelCase wire)
-├── tools/           capability-driven plugin registry + tools
+├── schemas.py       typed SSE events and request bodies (camelCase wire, https-only URL fields)
+├── tools/           capability-driven plugin registry (`Tool`, `Requires`) + built-in tools
 ├── middleware/      access guards (key, Origin, rate limit) and the tool execution chain
+├── hooks.py         lifecycle hooks: before_turn, after_tool, after_turn, on_checkout
+├── plugins.py       the plugin contract (`agentsku.plugins` entry points → `setup(Extensions)`)
 ├── orchestrator.py  ChatService: one message in, one ordered event stream out
-├── checkout.py      CheckoutService: strategy selection with fallback
-├── adapters/        agentsku-ucp, Redis, Gemini grounding, PydanticAI, HTTP policy pages, tenant file
+├── checkout.py      CheckoutService: strategy selection by capability, with fallback
+├── testing/         the test kit: fakes, ToolHarness, the tool contract, conversation evals
+├── adapters/        agentsku-ucp, Redis, Gemini grounding, PydanticAI, HTTP policy pages, YAML agents
 ├── container.py     composition root
 └── api/             FastAPI inbound adapter
 ```
@@ -50,24 +57,34 @@ The core never imports adapters, frameworks or SDKs; `tests/test_layers.py` enfo
 
 ### Tools
 
-| Tool | Bound when | Does |
-|---|---|---|
-| `search_catalog` | store advertises `dev.ucp.shopping.catalog` | UCP search, size/brand/price filtering, emits `product_cards` |
-| `lookup_product` | catalog | live variants, stock and store extension metadata |
-| `research_reviews` | research port configured | grounded review consensus; review counts kept only if quoted verbatim by a source; cached 30 days |
-| `research_model_sizing` | research port configured | store fit data first, then grounded fit search; cached 30 days when unconstrained |
-| `search_connected_stores` | only the turn after a zero-hit search offered it | parallel UCP search across vetted stores, 3.5 s per store |
-| `get_support_answer` | support port configured | ranked passages from `llms.txt` and policy pages, plus the human-support button |
-| `request_human` | tenant has a support contact | shows the human-support button |
+Each tool declares what it `requires`: UCP capabilities the store negotiated (commerce tools) or
+configured ports (agent tools). The registry offers it only when those hold, the agent hasn't
+disabled it, and its per-turn `applies` check passes.
 
-Tool handlers run inside a chain: telemetry → status event → error normalization → timeout. A
-failing tool never breaks the stream; the model gets a short error to explain.
+| Tool | Requires | Does |
+|---|---|---|
+| `search_catalog` | `dev.ucp.shopping.catalog` | UCP search, size/brand/price filtering, emits `product_cards` |
+| `lookup_product` | `dev.ucp.shopping.catalog` | live variants, stock and store extension metadata |
+| `research_reviews` | research port | grounded review consensus; review counts kept only if quoted verbatim by a source; cached 30 days |
+| `research_model_sizing` | research port | store fit data first, then grounded fit search; cached 30 days when unconstrained |
+| `search_connected_stores` | the turn after a zero-hit search offered it | parallel UCP search across vetted stores, 3.5 s per store |
+| `get_support_answer` | support port | ranked passages from `llms.txt` and policy pages, plus the human-support button |
+| `request_human` | a support contact | shows the human-support button |
+
+Checkout strategies declare `requires` the same way: `ucp_checkout` needs
+`dev.ucp.shopping.checkout`, `url_redirect` nothing.
+
+Tool handlers run inside a chain: hooks → telemetry → status event → error normalization → result
+checks (JSON only, at most 32 000 characters) → timeout. Tools emit through a guarded sink that
+accepts card and status events only, never reply text, `error` or `done`. A failing tool never
+breaks the stream; the model gets a short error to explain. These guarantees hold for plugin tools
+too.
 
 ## HTTP API
 
 | Method & path | Auth | Purpose |
 |---|---|---|
-| `POST /v1/chat/stream` | `X-AgentSKU-Key` + allowed `Origin` | SSE: `status`, `text_delta`, `product_cards`, `size_advice`, `review_summary`, `support_escalation`, `error`, `done` |
+| `POST /v1/chat/stream` | `X-AgentSKU-Key` + allowed `Origin` | SSE: `status`, `text_delta`, `product_cards`, `size_advice`, `review_summary`, `support_escalation`, `card`, `error`, `done` |
 | `POST /v1/checkout` | key + origin | `{storeDomain, productId, variantId, quantity}` → `{url, strategy}` (UCP checkout session, else product page) |
 | `GET /v1/config?key=` | origin (or Referer origin for same-origin requests) | the tenant's `WidgetSettings` (appearance, branding, content) plus name, locale, support link: the widget's only config source |
 | `GET /v1/health` | none | liveness |
@@ -94,3 +111,130 @@ Amounts on the wire are integer ISO 4217 minor units, as in UCP.
 | `asku:thread:{tenant}:{thread_id}` | 24 h |
 | `asku:ratelimit:{pk}:{ip}` | 1 min |
 | `asku:policy:{domain}` | 1 h |
+
+## Extending
+
+### Agents
+
+Each agent (one publishable key) is a YAML file in `ASKU_AGENTS_PATH` (default `agents/`; see
+[`agents.example/`](agents.example)). Files are merged over `_defaults.yaml` and any
+`extends: _<base>` chain: maps merge deeply, lists and plain values replace. Files starting with
+`_` are bases, never agents. The merged result is validated as `MerchantConfig` and unknown keys
+are errors, so a typo fails at startup with the file name.
+
+```yaml
+publishable_key: pk_live_acme
+store_domain: acme.example
+name: Acme
+allowed_origins: [https://acme.example]
+prompt:
+  persona: You are Ace, the running-shoe expert at {store}.
+  instructions: [Prices are in GEL; mention free shipping over 200 GEL.]
+tools:
+  research_reviews: {enabled: false}
+  search_catalog: {description: Search Acme's running catalog.}
+  acme_fitting: {enabled: true, options: {city: Tbilisi}}   # a plugin tool
+widget:
+  content: {greeting: Looking for a specific size?}
+```
+
+The prompt is assembled in a fixed order: persona, language and style, the built-in guardrails
+(which configuration can't remove), each bound tool's rule, hook context, then the agent's own
+`instructions`.
+
+### Plugins
+
+A plugin is an installed package with an `agentsku.plugins` entry point; only those named in
+`ASKU_PLUGINS` (comma-separated) are loaded.
+
+```toml
+[project.entry-points."agentsku.plugins"]
+acme = "acme_agent:setup"
+```
+
+```python
+from pydantic import BaseModel
+
+from agentsku_assistant.domain.models import Capability
+from agentsku_assistant.hooks import Hook, TurnStart
+from agentsku_assistant.plugins import Extensions
+from agentsku_assistant.ports import ToolSpec
+from agentsku_assistant.schemas import CardEvent
+from agentsku_assistant.tools import Requires, Tool, TurnContext
+
+
+class NoArgs(BaseModel):
+    pass
+
+
+class Fitting(Tool):
+    name = "acme_fitting"
+    requires = Requires(capabilities=frozenset({Capability.CATALOG}))
+    enabled_by_default = False  # agents opt in under `tools:`
+
+    def bind(self, ctx: TurnContext) -> ToolSpec:
+        city = ctx.merchant.tool(self.name).options.get("city", "")
+
+        async def handler(args):
+            ctx.emit(
+                CardEvent(
+                    title="In-store fitting",
+                    subtitle=str(city),
+                    actions=[{"kind": "host", "label": "Book", "name": "book_fitting"}],
+                )
+            )
+            return {"next_slot": "Saturday 11:00"}
+
+        return ToolSpec(
+            self.name,
+            "Find the next in-store fitting slot.",
+            NoArgs,
+            handler,
+            instructions="Offer acme_fitting when the shopper is unsure of their size.",
+        )
+
+
+class Loyalty(Hook):
+    name = "acme-loyalty"
+
+    async def before_turn(self, turn: TurnStart) -> None:
+        if turn.merchant.publishable_key == "pk_live_acme":
+            turn.add_context("The shopper is a gold loyalty member.")
+
+
+def setup(ext: Extensions) -> None:
+    ext.tools.register(Fitting())
+    ext.hooks.add(Loyalty())
+```
+
+- **New tools** subclass `Tool`, declare `requires`, and send UI through `ctx.emit`; the return
+  value is for the model only (no URLs). A `CardEvent` renders in the widget with no widget
+  change; its buttons open https links, send a message, or reach the host page as `card_action`.
+- **Overrides** are explicit: `ext.tools.register(MySearch(), replace=True)` takes the place of
+  `search_catalog`. They apply process-wide; for one tenant only, add a new tool instead.
+- **Hooks** override only the methods they need: `before_turn` (add prompt context, or `answer`
+  without the model), `after_tool`, `after_turn`, `on_checkout`. Each call has a 2 s budget, and a
+  failing hook is logged and skipped.
+
+### Test kit and evals
+
+`agentsku_assistant.testing` is for the assistant's own tests and for plugins: in-memory fakes for
+every port, a `ToolHarness` that runs one tool through the real registry and chain, and
+`assert_tool_contract`, which every built-in tool passes (snake_case name, description, JSON
+results without URLs unless the spec sets `cites_sources`, integer `*_minor` money, only renderable events).
+
+```python
+harness = ToolHarness()
+harness.enable("acme_fitting")
+await assert_tool_contract(Fitting(), harness, {})
+```
+
+Conversation evals in [`evals/`](evals) are YAML scenarios: agent settings, a catalog, and turns
+with expectations (tools offered and called, events sent, reply text, prompt contents, and no
+invented prices). In CI each turn's `script` and `reply` stand in for the model; with a live model
+the same checks judge the model's own choices:
+
+```bash
+uv run pytest tests/test_evals.py                       # scripted, deterministic
+ASKU_EVAL_LIVE=1 uv run pytest tests/test_evals.py      # against the configured Gemini model
+```

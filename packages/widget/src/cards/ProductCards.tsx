@@ -3,8 +3,8 @@ import { ImageIcon } from "../components/icons";
 import { safeUrl } from "../config";
 import { useWidget } from "../context";
 import { formatMoney } from "../format";
-import type { ProductCard } from "../protocol";
-import type { CardOf } from "./registry";
+import type { CardOf, ProductCard } from "../protocol";
+import { Badges, CardImage } from "./parts";
 
 /** Products from one search: a swipeable row in narrow containers, a grid in wide ones. */
 export function ProductCards({ card }: { card: CardOf<"product_cards"> }) {
@@ -38,9 +38,7 @@ export function ProductCardView({ product }: { product: ProductCard }) {
 		product.sizeVariants.length === 1 ? (product.sizeVariants[0]?.size ?? null) : null,
 	);
 	const [busy, setBusy] = useState(false);
-	const [broken, setBroken] = useState(false);
 	const url = safeUrl(product.url);
-	const image = broken ? null : safeUrl(product.imageUrl);
 	const hasSizes = product.sizeVariants.length > 0;
 	const variantId = hasSizes
 		? (product.sizeVariants.find((v) => v.size === size)?.variantId ?? null)
@@ -68,23 +66,17 @@ export function ProductCardView({ product }: { product: ProductCard }) {
 				className="relative grid h-36 place-items-center overflow-hidden bg-raised"
 				aria-label={product.title}
 			>
-				{image ? (
-					<img
-						src={image}
-						alt=""
-						loading="lazy"
-						decoding="async"
-						referrerPolicy="no-referrer"
-						onError={() => setBroken(true)}
-						className="size-full object-cover"
-					/>
-				) : (
-					<span className="grid size-full place-items-center bg-line text-muted" aria-hidden>
-						<ImageIcon />
-					</span>
-				)}
+				<CardImage
+					src={product.imageUrl}
+					className="size-full object-cover"
+					fallback={
+						<span className="grid size-full place-items-center bg-line text-muted" aria-hidden>
+							<ImageIcon />
+						</span>
+					}
+				/>
 				{product.discountPct ? (
-					<span className="absolute top-2 start-2 rounded-full bg-brand text-on-brand px-2 py-0.5 text-xs font-semibold">
+					<span className="absolute top-2 inset-s-2 rounded-full bg-brand text-on-brand px-2 py-0.5 text-xs font-semibold">
 						−{product.discountPct}% {t.off}
 					</span>
 				) : null}
@@ -106,15 +98,7 @@ export function ProductCardView({ product }: { product: ProductCard }) {
 						) : null}
 					</p>
 				)}
-				{product.badges.length > 0 && (
-					<ul className="flex flex-wrap gap-1">
-						{product.badges.map((b) => (
-							<li key={b} className="rounded-full border border-line px-2 py-0.5 text-[11px]">
-								{b}
-							</li>
-						))}
-					</ul>
-				)}
+				<Badges items={product.badges} />
 				{hasSizes && (
 					<fieldset>
 						<legend className="text-xs text-muted mb-1">{t.inStockSizes}</legend>

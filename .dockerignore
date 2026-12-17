@@ -5,7 +5,7 @@
 **/.ruff_cache
 **/__pycache__
 **/.env
-**/tenants.json
+packages/server/agents/
 .git
 .github
 *.docx

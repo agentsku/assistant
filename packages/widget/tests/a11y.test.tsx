@@ -72,13 +72,13 @@ describe("launcher", () => {
 	it("draws the AgentSKU Assistant mark served by the API", () => {
 		const { container } = render(
 			<Widget
-				config={resolveConfig({ key: "k", apiBase: "https://scoutelle.com/assistant" }, remote())}
+				config={resolveConfig({ key: "k", apiBase: "https://shop.example/assistant" }, remote())}
 				transport={new FakeTransport()}
 			/>,
 		);
 		const mark = container.querySelector("[data-mark]") as HTMLElement;
 		expect(mark.style.getPropertyValue("mask-image") || mark.style.maskImage).toContain(
-			"https://scoutelle.com/assistant/widget/assistant-mark.svg",
+			"https://shop.example/assistant/widget/assistant-mark.svg",
 		);
 	});
 

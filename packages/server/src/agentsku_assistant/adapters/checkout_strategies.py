@@ -10,7 +10,7 @@ import logging
 from ucp.client import UCPClient
 from ucp.core.errors import UCPError
 
-from ..domain.models import StoreCapabilities
+from ..domain.models import Capability
 from ..domain.policies import safe_https_url, same_site
 from ..ports import CatalogPort, CheckoutTarget, PortError
 
@@ -21,14 +21,12 @@ class URLRedirectStrategy:
     """Send the shopper to the product's canonical page on the store."""
 
     name = "url_redirect"
+    requires: frozenset[str] = frozenset()
+    """Nothing: every store has product pages."""
 
     def __init__(self, catalog: CatalogPort) -> None:
         """Resolve product URLs through `catalog` when the caller doesn't supply one."""
         self._catalog = catalog
-
-    def applies(self, capabilities: StoreCapabilities) -> bool:
-        """Always: every store has product pages."""
-        return True
 
     async def checkout_url(self, target: CheckoutTarget) -> str:
         """The product's canonical URL, as the store's catalog reports it."""
@@ -45,14 +43,11 @@ class UCPCheckoutStrategy:
     """Create a UCP checkout session and continue it on the store."""
 
     name = "ucp_checkout"
+    requires: frozenset[str] = frozenset({Capability.CHECKOUT})
 
     def __init__(self, client: UCPClient) -> None:
         """Create sessions through `client`."""
         self._client = client
-
-    def applies(self, capabilities: StoreCapabilities) -> bool:
-        """When the store advertises dev.ucp.shopping.checkout."""
-        return capabilities.checkout
 
     async def checkout_url(self, target: CheckoutTarget) -> str:
         """The new session's continue_url, on the store's own site."""

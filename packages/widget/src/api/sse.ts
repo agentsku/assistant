@@ -1,15 +1,4 @@
-import type { ServerEvent } from "../protocol";
-
-const KNOWN = new Set([
-	"status",
-	"text_delta",
-	"product_cards",
-	"size_advice",
-	"review_summary",
-	"support_escalation",
-	"error",
-	"done",
-]);
+import { EVENT_TYPES, type ServerEvent } from "../protocol";
 
 /**
  * An incremental Server-Sent Events parser. Feed it decoded text chunks in any split; it calls
@@ -49,7 +38,7 @@ export class SSEParser {
 			if (field === "event") name = value;
 			else if (field === "data") data.push(value);
 		}
-		if (!KNOWN.has(name) || data.length === 0) return;
+		if (!EVENT_TYPES.has(name) || data.length === 0) return;
 		try {
 			const payload: unknown = JSON.parse(data.join("\n"));
 			if (payload && typeof payload === "object" && !Array.isArray(payload)) {

@@ -7,7 +7,7 @@ import re
 from collections.abc import Iterable, Sequence
 from urllib.parse import urlsplit
 
-from .models import GroundedSnippet, PolicyDocument, ReviewSummary, Source, Thread
+from .models import GroundedSnippet, PolicyDocument, ReviewSummary, Source
 
 _GEORGIAN = re.compile(r"[\u10a0-\u10ff\u1c90-\u1cbf\u2d00-\u2d2f]")
 _DIGITS = re.compile(r"\d[\d,.]*\d|\d")
@@ -81,15 +81,6 @@ def _dedupe(sources: Iterable[Source]) -> list[Source]:
     for source in sources:
         seen.setdefault(source.url, source)
     return list(seen.values())
-
-
-def connected_search_allowed(thread: Thread) -> bool:
-    """True when the assistant has asked to search connected stores and awaits an answer.
-
-    Live search across other stores happens only after the shopper is asked; the tool is not even
-    offered to the model until the primary catalog came back empty and the question was put.
-    """
-    return thread.pending_connected_search is not None
 
 
 def detect_locale(text: str, requested: str | None, default: str) -> str:

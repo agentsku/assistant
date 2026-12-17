@@ -70,7 +70,7 @@ export function blocks(text: string): Block[] {
  */
 export function RichText({ text }: { text: string }) {
 	return (
-		<div className="space-y-2 break-words">
+		<div className="space-y-2 wrap-break-word">
 			{blocks(text).map((block, b) => {
 				const key = `b${b}`;
 				if (block.kind === "p") {

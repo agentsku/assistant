@@ -13,14 +13,11 @@ from agentsku_assistant.api import create_app
 from agentsku_assistant.api.app import with_heartbeat
 from agentsku_assistant.checkout import CheckoutService
 from agentsku_assistant.container import Container
-from agentsku_assistant.domain.models import StoreCapabilities
 from agentsku_assistant.middleware.access import AccessGuard
 from agentsku_assistant.orchestrator import ChatService
 from agentsku_assistant.ports import CheckoutTarget, PortError
 from agentsku_assistant.settings import Settings
-from agentsku_assistant.tools import Ports, default_registry
-
-from .fakes import (
+from agentsku_assistant.testing import (
     CountingLimiter,
     FakeCatalog,
     MemoryCache,
@@ -29,6 +26,7 @@ from .fakes import (
     merchant,
     product,
 )
+from agentsku_assistant.tools import Ports, default_registry
 
 ORIGIN = "https://shop.example"
 KEY = {"X-AgentSKU-Key": "pk_test_shop"}
@@ -36,12 +34,10 @@ KEY = {"X-AgentSKU-Key": "pk_test_shop"}
 
 class LinkStrategy:
     name = "url_redirect"
+    requires: frozenset[str] = frozenset()
 
     def __init__(self, fail: bool = False) -> None:
         self.fail = fail
-
-    def applies(self, capabilities: StoreCapabilities) -> bool:
-        return True
 
     async def checkout_url(self, target: CheckoutTarget) -> str:
         if self.fail:

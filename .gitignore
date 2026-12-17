@@ -9,5 +9,5 @@ build/
 *.egg-info/
 node_modules/
 .env
-packages/server/tenants.json
+packages/server/agents/
 deploy/certs/

@@ -8,7 +8,7 @@ the UCP wire.
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
-from pydantic import AfterValidator, BaseModel, Field, HttpUrl
+from pydantic import AfterValidator, BaseModel, Field, JsonValue, StringConstraints
 
 type Locale = str
 """A BCP 47 language tag such as "en" or "ka"."""
@@ -30,6 +30,8 @@ def _https(url: str | None) -> str | None:
 
 type HttpsUrl = Annotated[str, Field(max_length=2048), AfterValidator(_https)]
 type HexColor = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
+type Text = Annotated[str, StringConstraints(strip_whitespace=True)]
+"""Configuration text, with surrounding whitespace removed (YAML block scalars end in a newline)."""
 
 
 class ProductVariant(BaseModel, frozen=True):
@@ -59,7 +61,7 @@ class Product(BaseModel, frozen=True):
     variants: tuple[ProductVariant, ...] = ()
     badges: tuple[str, ...] = ()
     """Short labels from an optional enrichment adapter, e.g. "Verified deal"."""
-    extensions: dict[str, object] = Field(default_factory=dict)
+    extensions: dict[str, JsonValue] = Field(default_factory=dict)
     """Store-provided extension metadata (shipping estimates, customs risk, landed cost...)."""
 
     @property
@@ -152,23 +154,46 @@ class PolicyDocument(BaseModel, frozen=True):
     text: str
 
 
-class StoreCapabilities(BaseModel, frozen=True):
-    """What a store's `/.well-known/ucp` profile lets the assistant do."""
+class Capability:
+    """UCP capability names the built-in tools and checkout strategies bind to. Plugins may bind
+    to any other capability or extension name a store's profile advertises.
+    """
 
-    catalog: bool = False
-    checkout: bool = False
-    cart: bool = False
-    ap2: bool = False
+    CATALOG = "dev.ucp.shopping.catalog"
+    CHECKOUT = "dev.ucp.shopping.checkout"
+    CART = "dev.ucp.shopping.cart"
+    AP2_MANDATE = "dev.ucp.common.payment.ap2_mandate"
 
 
-class SupportContact(BaseModel, frozen=True):
+class StoreCapabilities(BaseModel, frozen=True, extra="forbid"):
+    """The capabilities (and extensions) negotiated with a store's `/.well-known/ucp` profile,
+    by name, with the version both sides agreed on. Empty when discovery failed.
+    """
+
+    versions: dict[str, str] = Field(default_factory=dict)
+
+    @classmethod
+    def of(cls, *names: str, version: str = "2026-01-11") -> StoreCapabilities:
+        """Capabilities `names`, all at `version`."""
+        return cls(versions=dict.fromkeys(names, version))
+
+    def supports(self, *names: str) -> bool:
+        """True when every capability in `names` was negotiated."""
+        return all(name in self.versions for name in names)
+
+    def version(self, name: str) -> str | None:
+        """The negotiated version of `name`, or None when the store doesn't offer it."""
+        return self.versions.get(name)
+
+
+class SupportContact(BaseModel, frozen=True, extra="forbid"):
     """Where shoppers reach a human."""
 
-    label: str = "Talk to a human"
-    url: HttpUrl | str
+    label: Annotated[Text, Field(min_length=1, max_length=60)] = "Talk to a human"
+    url: HttpsUrl
 
 
-class Appearance(BaseModel, frozen=True):
+class Appearance(BaseModel, frozen=True, extra="forbid"):
     """How the widget looks. AgentSKU's own palette unless the merchant sets an accent."""
 
     mode: Literal["dark", "light", "auto"] = "dark"
@@ -180,7 +205,7 @@ class Appearance(BaseModel, frozen=True):
     mobile_mode: Literal["sheet", "fullscreen"] = "sheet"
 
 
-class Branding(BaseModel, frozen=True):
+class Branding(BaseModel, frozen=True, extra="forbid"):
     """The merchant's identity inside the widget."""
 
     logo_url: HttpsUrl | None = None
@@ -188,16 +213,16 @@ class Branding(BaseModel, frozen=True):
     show_powered_by: bool = True
 
 
-class Content(BaseModel, frozen=True):
+class Content(BaseModel, frozen=True, extra="forbid"):
     """What the widget says before the shopper does."""
 
-    greeting: str = Field(default="", max_length=160)
-    starter_prompts: tuple[Annotated[str, Field(min_length=1, max_length=120)], ...] = Field(
+    greeting: Annotated[Text, Field(max_length=160)] = ""
+    starter_prompts: tuple[Annotated[Text, Field(min_length=1, max_length=120)], ...] = Field(
         default=(), max_length=4
     )
 
 
-class WidgetSettings(BaseModel, frozen=True):
+class WidgetSettings(BaseModel, frozen=True, extra="forbid"):
     """Everything the SaaS dashboard edits about a tenant's widget. The embed carries only the
     publishable key; this is the single source of truth, validated on save.
     """
@@ -207,7 +232,41 @@ class WidgetSettings(BaseModel, frozen=True):
     content: Content = Content()
 
 
-class MerchantConfig(BaseModel, frozen=True):
+class PromptSettings(BaseModel, frozen=True, extra="forbid"):
+    """The agent's voice. These add to the built-in rules (grounding, safe links, formatting),
+    which always come first and can't be removed from configuration.
+
+    `{store}` and `{domain}` in `persona` are replaced with the tenant's name and store domain.
+    """
+
+    persona: Annotated[Text, Field(min_length=1, max_length=600)] = (
+        "You are the shopping and support assistant for {store} ({domain})."
+    )
+    style: Annotated[Text, Field(max_length=600)] = (
+        "Keep replies short: two to four sentences unless asked for more."
+    )
+    instructions: tuple[Annotated[Text, Field(min_length=1, max_length=600)], ...] = Field(
+        default=(), max_length=30
+    )
+    """Merchant rules appended after the built-in and tool rules."""
+
+
+class ToolSettings(BaseModel, frozen=True, extra="forbid"):
+    """One tool's per-agent settings. A tool is still offered only when the store's capabilities
+    and the configured ports allow it.
+    """
+
+    enabled: bool | None = None
+    """None keeps the tool's default: built-in tools are on, plugin tools are off until enabled."""
+    description: Annotated[Text, Field(min_length=1, max_length=1000)] | None = None
+    """Replaces the description the model sees."""
+    instructions: Annotated[Text, Field(max_length=1000)] | None = None
+    """Replaces the tool's rule in the system prompt; empty removes it."""
+    options: dict[str, JsonValue] = Field(default_factory=dict)
+    """Tool-specific options, read by the tool itself."""
+
+
+class MerchantConfig(BaseModel, frozen=True, extra="forbid"):
     """A tenant: one merchant's publishable key and its settings."""
 
     publishable_key: str
@@ -223,7 +282,14 @@ class MerchantConfig(BaseModel, frozen=True):
     default_locale: Locale = "en"
     rate_limit_per_minute: int = Field(default=30, gt=0)
     enrichment: bool = False
+    prompt: PromptSettings = PromptSettings()
+    tools: dict[str, ToolSettings] = Field(default_factory=dict)
+    """Per-tool settings by tool name."""
     widget: WidgetSettings = WidgetSettings()
+
+    def tool(self, name: str) -> ToolSettings:
+        """The settings for tool `name`; defaults when the agent sets none."""
+        return self.tools.get(name) or ToolSettings()
 
 
 class Turn(BaseModel, frozen=True):

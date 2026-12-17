@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SSEParser } from "../src/api/sse";
-import type { ServerEvent } from "../src/protocol";
+import { CARD_TYPES, type ServerEvent } from "../src/protocol";
 
 function parse(chunks: string[]): ServerEvent[] {
 	const events: ServerEvent[] = [];
@@ -11,6 +11,12 @@ function parse(chunks: string[]): ServerEvent[] {
 }
 
 describe("SSEParser", () => {
+	it("accepts every card event type, including generic cards", () => {
+		const frames = CARD_TYPES.map((type) => `event: ${type}\ndata: {"title":"x"}\n\n`).join("");
+		expect(parse([frames]).map((e) => e.type)).toEqual([...CARD_TYPES]);
+		expect(parse(['event: card_v2\ndata: {"title":"x"}\n\n'])).toEqual([]);
+	});
+
 	it("parses frames split across arbitrary chunks", () => {
 		const body =
 			'event: status\ndata: {"label":"Searching"}\n\nevent: text_delta\ndata: {"delta":"Hi"}\n\n';

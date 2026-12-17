@@ -7,6 +7,7 @@ capability summary is also cached in Redis so every replica skips discovery on w
 
 from typing import Any
 
+from pydantic import ValidationError
 from ucp.client import UCPClient
 from ucp.core.errors import UCPError
 from ucp.protocol.models import CatalogItem
@@ -16,11 +17,6 @@ from ..domain import keys
 from ..domain.models import CatalogQuery, Product, ProductVariant, StoreCapabilities
 from ..domain.policies import safe_https_url, same_site
 from ..ports import CachePort, PortError
-
-CATALOG = "dev.ucp.shopping.catalog"
-CHECKOUT = "dev.ucp.shopping.checkout"
-CART = "dev.ucp.shopping.cart"
-AP2 = "dev.ucp.common.payment.ap2_mandate"
 
 
 def _port_error(exc: UCPError, store: str, action: str) -> PortError:
@@ -82,21 +78,20 @@ class UCPCatalogAdapter:
         self._context = dict(context or {})
 
     async def capabilities(self, store: str) -> StoreCapabilities:
-        """The store's negotiated capabilities, cached for an hour."""
+        """Every capability and extension negotiated with the store, with its version, cached
+        for an hour. A cached value that doesn't parse is treated as a miss."""
         key = keys.ucp_profile(store)
         cached = await self._cache.get(key)
         if cached is not None:
-            return StoreCapabilities.model_validate(cached)
+            try:
+                return StoreCapabilities.model_validate(cached)
+            except ValidationError:
+                pass
         try:
             session = await self._client.connect(store)
         except UCPError as exc:
             raise _port_error(exc, store, "discovery") from exc
-        caps = StoreCapabilities(
-            catalog=session.supports(CATALOG),
-            checkout=session.supports(CHECKOUT),
-            cart=session.supports(CART),
-            ap2=session.supports(AP2),
-        )
+        caps = StoreCapabilities(versions=dict(session.negotiated.capabilities))
         await self._cache.set(key, caps.model_dump(), keys.UCP_PROFILE_TTL)
         return caps
 

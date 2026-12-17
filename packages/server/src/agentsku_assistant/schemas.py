@@ -1,30 +1,54 @@
 """The wire contract: typed SSE events and request bodies, camelCase on the wire.
 
 Card payloads are URL-agnostic: every link is the canonical URL a store's UCP catalog returned,
-checked to be https://. Amounts are integer ISO 4217 minor units, as in UCP; the widget formats
-them with Intl.NumberFormat for the shopper's locale.
+and the URL fields themselves only accept https:// (an optional unsafe URL becomes None, a
+required one is a validation error), so no tool can send the widget a script or downgraded link.
+Amounts are integer ISO 4217 minor units, as in UCP; the widget formats them with
+Intl.NumberFormat for the shopper's locale.
+
+`CardEvent` is the generic card any tool can emit without a widget release; the other card
+events are the polished built-in renderers.
 """
 
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 from pydantic.alias_generators import to_camel
 
 from .domain.models import MerchantConfig, Product, ReviewSummary, SizeAdvice, Source
 from .domain.policies import safe_https_url
 
 
+def _optional_url(value: str | None) -> str | None:
+    """`value` when it is a safe https:// URL, else None."""
+    return None if value is None else safe_https_url(value)
+
+
+def _required_url(value: str) -> str:
+    """`value` when it is a safe https:// URL, else a validation error."""
+    url = safe_https_url(value)
+    if url is None:
+        raise ValueError("must be an https:// URL")
+    return url
+
+
+type OptionalSafeUrl = Annotated[str | None, AfterValidator(_optional_url)]
+type SafeUrl = Annotated[str, AfterValidator(_required_url)]
+
+
 class WireModel(BaseModel):
     """A camelCase wire model that also accepts snake_case names."""
 
-    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, frozen=True)
+    model_config = ConfigDict(
+        alias_generator=to_camel, validate_by_name=True, validate_by_alias=True, frozen=True
+    )
 
 
 class SourceLink(WireModel):
     """A cited source."""
 
     title: str
-    url: str
+    url: SafeUrl
 
 
 def _links(sources: tuple[Source, ...]) -> list[SourceLink]:
@@ -45,15 +69,15 @@ class ProductCard(WireModel):
     id: str
     variant_id: str | None
     store_domain: str
-    url: str | None
-    checkout_url: str | None = None
+    url: OptionalSafeUrl
+    checkout_url: OptionalSafeUrl = None
     title: str
     brand: str
     price: int | None
     compare_at_price: int | None
     currency: str | None
     discount_pct: int | None
-    image_url: str | None
+    image_url: OptionalSafeUrl
     sizes: list[str]
     size_variants: list[SizeVariant]
     badges: list[str]
@@ -71,14 +95,14 @@ class ProductCard(WireModel):
             id=product.id,
             variant_id=lead.id if lead else None,
             store_domain=product.store_domain,
-            url=safe_https_url(product.url),
+            url=product.url,
             title=product.title,
             brand=product.brand,
             price=lead.price_minor if lead else None,
             compare_at_price=lead.compare_at_minor if lead and discount else None,
             currency=lead.currency if lead else None,
             discount_pct=discount,
-            image_url=safe_https_url(product.image_url),
+            image_url=product.image_url,
             sizes=list(product.in_stock_sizes()),
             size_variants=[
                 SizeVariant(size=size, variant_id=vid)
@@ -166,7 +190,65 @@ class SupportEscalationEvent(WireModel):
 
     type: Literal["support_escalation"] = "support_escalation"
     label: str
-    url: str
+    url: SafeUrl
+
+
+type ShortText = Annotated[str, Field(min_length=1, max_length=40)]
+
+
+class CardField(WireModel):
+    """One label and value row on a generic card, e.g. "Delivery" / "2-4 days"."""
+
+    label: ShortText
+    value: Annotated[str, Field(min_length=1, max_length=200)]
+
+
+class CardAction(WireModel):
+    """A button on a generic card.
+
+    `link` opens `url`; `message` sends `message` as the shopper's next message; `host` does
+    nothing itself and exists for the host page, which receives it, by `name`, in its
+    `card_action` event. Every kind reports `card_action` first, and the host may cancel the
+    default with `preventDefault()`.
+    """
+
+    kind: Literal["link", "message", "host"]
+    label: ShortText
+    url: OptionalSafeUrl = None
+    message: str | None = Field(default=None, min_length=1, max_length=300)
+    name: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_.-]{0,63}$")
+
+    @model_validator(mode="after")
+    def _has_target(self) -> Self:
+        """Each kind carries what it needs: an https URL, a message, or a name."""
+        value, needs = {
+            "link": (self.url, "an https url"),
+            "message": (self.message, "a message"),
+            "host": (self.name, "a name"),
+        }[self.kind]
+        if value is None:
+            raise ValueError(f"a {self.kind} action needs {needs}")
+        return self
+
+
+class CardEvent(WireModel):
+    """A generic card: any tool can show structured results with it, and the widget renders it
+    without knowing the tool. Text is plain (the widget allows only **bold** and short lists).
+    """
+
+    type: Literal["card"] = "card"
+    id: str | None = Field(default=None, max_length=128)
+    """The tool's own id for what the card shows, echoed in `card_action` host events."""
+    title: Annotated[str, Field(min_length=1, max_length=120)]
+    subtitle: str = Field(default="", max_length=160)
+    body: str = Field(default="", max_length=1000)
+    image_url: OptionalSafeUrl = None
+    badges: list[Annotated[str, Field(min_length=1, max_length=30)]] = Field(
+        default_factory=list, max_length=4
+    )
+    fields: list[CardField] = Field(default_factory=list, max_length=8)
+    actions: list[CardAction] = Field(default_factory=list, max_length=3)
+    sources: list[SourceLink] = Field(default_factory=list, max_length=8)
 
 
 class ErrorEvent(WireModel):
@@ -186,6 +268,20 @@ class DoneEvent(WireModel):
     usage: dict[str, Any] = Field(default_factory=dict)
 
 
+CARD_EVENTS = (
+    ProductCardsEvent,
+    SizeAdviceEvent,
+    ReviewSummaryEvent,
+    SupportEscalationEvent,
+    CardEvent,
+)
+"""Events the widget renders as cards. Tools may emit these and `StatusEvent`, nothing else; the
+widget's `CARD_TYPES` (protocol.ts) lists the same types."""
+
+CARD_EVENT_TYPES = frozenset(model.model_fields["type"].default for model in CARD_EVENTS)
+TOOL_EVENT_TYPES = CARD_EVENT_TYPES | {"status"}
+"""Event types a tool may emit through `ctx.emit`."""
+
 type Event = Annotated[
     StatusEvent
     | TextDeltaEvent
@@ -193,6 +289,7 @@ type Event = Annotated[
     | SizeAdviceEvent
     | ReviewSummaryEvent
     | SupportEscalationEvent
+    | CardEvent
     | ErrorEvent
     | DoneEvent,
     Field(discriminator="type"),
@@ -271,7 +368,6 @@ class PublicConfig(WireModel):
         """The public view of `merchant`; secrets and internals stay server-side."""
         widget = merchant.widget
         support = merchant.support
-        support_url = safe_https_url(str(support.url)) if support else None
         return cls(
             store=merchant.store_domain,
             name=merchant.name or merchant.store_domain,
@@ -282,7 +378,5 @@ class PublicConfig(WireModel):
                 greeting=widget.content.greeting,
                 starter_prompts=list(widget.content.starter_prompts),
             ),
-            support=SourceLink(title=support.label, url=support_url)
-            if support and support_url
-            else None,
+            support=SourceLink(title=support.label, url=support.url) if support else None,
         )

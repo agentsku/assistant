@@ -1,5 +1,5 @@
 import { useWidget } from "../context";
-import type { CardOf } from "./registry";
+import type { CardOf } from "../protocol";
 import { Sources } from "./Sources";
 
 const DOT: Record<string, string> = {
@@ -24,7 +24,7 @@ export function ReviewCard({ card }: { card: CardOf<"review_summary"> }) {
 				)}
 			</p>
 			{(card.pros.length > 0 || card.cons.length > 0) && (
-				<div className="mt-2 grid gap-2 @[28rem]:grid-cols-2">
+				<div className="mt-2 grid gap-2 @md:grid-cols-2">
 					{card.pros.length > 0 && (
 						<div>
 							<p className="text-xs font-medium text-muted">{t.pros}</p>

@@ -1,0 +1,39 @@
+# Shared base merged under every agent in this directory. Maps merge deeply; lists and plain
+# values in an agent file replace what is set here. Files starting with "_" are bases, never
+# agents; an agent may also name another base with `extends: _<name>`.
+#
+# Every key is optional here; see MerchantConfig in src/agentsku_assistant/domain/models.py.
+
+default_locale: en
+rate_limit_per_minute: 30
+
+prompt:
+  # {store} is the agent's name (or store domain), {domain} its store domain.
+  persona: You are the shopping and support assistant for {store} ({domain}).
+  style: "Keep replies short: two to four sentences unless asked for more."
+  # Added after the built-in rules, which can't be removed: never invent products, prices,
+  # stock, URLs, policies or review counts; no URLs written by the model; plain text.
+  instructions: []
+
+# Per-tool settings by tool name. A tool is offered only when the store's UCP capabilities and
+# the configured services allow it. Built-in tools are on by default, plugin tools off.
+#   enabled: true | false
+#   description: what the model sees instead of the tool's own description
+#   instructions: the tool's rule in the system prompt ("" removes it)
+#   options: tool-specific settings
+tools: {}
+
+widget:
+  appearance:
+    mode: dark            # dark | light | auto
+    accent: null          # "#RRGGBB" replaces the AgentSKU gradient
+    position: bottom-right
+    offset_bottom: 20
+    mobile_mode: sheet    # sheet | fullscreen
+  branding:
+    logo_url: null
+    launcher_icon_url: null
+    show_powered_by: true
+  content:
+    greeting: ""
+    starter_prompts: []

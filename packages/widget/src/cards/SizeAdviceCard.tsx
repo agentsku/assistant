@@ -1,5 +1,5 @@
 import { useWidget } from "../context";
-import type { CardOf } from "./registry";
+import type { CardOf } from "../protocol";
 import { Sources } from "./Sources";
 
 const TONE: Record<string, string> = {

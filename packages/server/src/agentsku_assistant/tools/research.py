@@ -9,11 +9,12 @@ from typing import Any
 from pydantic import BaseModel, Field, ValidationError
 
 from ..domain import keys
-from ..domain.models import FitData, ReviewSummary, SizeAdvice
+from ..domain.models import Capability, FitData, ReviewSummary, SizeAdvice
 from ..domain.policies import enforce_grounding
 from ..ports import ToolSpec
 from ..schemas import ReviewSummaryEvent, SizeAdviceEvent
 from .context import TurnContext
+from .registry import Requires, Tool
 
 
 class ResearchReviewsArgs(BaseModel):
@@ -28,14 +29,11 @@ class ResearchReviewsArgs(BaseModel):
     )
 
 
-class ResearchReviews:
+class ResearchReviews(Tool):
     """research_reviews: grounded buyer-review consensus with sources."""
 
     name = "research_reviews"
-
-    def applies(self, ctx: TurnContext) -> bool:
-        """When a research port is configured."""
-        return ctx.ports.research is not None
+    requires = Requires(ports=frozenset({"research"}))
 
     def bind(self, ctx: TurnContext) -> ToolSpec:
         """Bind to `ctx`."""
@@ -66,6 +64,9 @@ class ResearchReviews:
             handler=handler,
             status_label="Checking buyer reviews...",
             timeout_seconds=30.0,
+            instructions="Call research_reviews only when the shopper asks about reviews,"
+            " quality, durability or overall opinion. Quote a review count only if the tool"
+            " returned one.",
         )
 
 
@@ -84,14 +85,11 @@ class ResearchSizingArgs(BaseModel):
     )
 
 
-class ResearchModelSizing:
+class ResearchModelSizing(Tool):
     """research_model_sizing: fit verdict and size recommendation for one model."""
 
     name = "research_model_sizing"
-
-    def applies(self, ctx: TurnContext) -> bool:
-        """When a research port is configured."""
-        return ctx.ports.research is not None
+    requires = Requires(ports=frozenset({"research"}))
 
     def bind(self, ctx: TurnContext) -> ToolSpec:
         """Bind to `ctx`."""
@@ -123,12 +121,15 @@ class ResearchModelSizing:
             handler=handler,
             status_label="Checking sizing...",
             timeout_seconds=30.0,
+            instructions="Call research_model_sizing when the shopper asks how a specific model"
+            " fits or which size to choose; include constraints like wide feet or EU/US"
+            " conversion.",
         )
 
     @staticmethod
     async def _store_fit(ctx: TurnContext, args: ResearchSizingArgs) -> SizeAdvice | None:
         """Advice from the store's pre-computed fit metadata, if the product carries it."""
-        if not args.product_id or not ctx.capabilities.catalog:
+        if not args.product_id or not ctx.capabilities.supports(Capability.CATALOG):
             return None
         product = await ctx.ports.catalog.lookup(ctx.merchant.store_domain, args.product_id)
         raw = product.extensions.get("fit") if product else None

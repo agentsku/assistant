@@ -86,7 +86,7 @@ export function Thread({
 									<button
 										type="button"
 										onClick={() => onSend(prompt)}
-										className="rounded-full border border-line px-3 py-1.5 text-start text-xs hover:border-accent hover:text-accent-text-text"
+										className="rounded-full border border-line px-3 py-1.5 text-start text-xs hover:border-accent hover:text-accent-text"
 									>
 										{prompt}
 									</button>
