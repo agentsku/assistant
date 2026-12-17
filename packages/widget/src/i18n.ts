@@ -1,0 +1,102 @@
+const EN = {
+	open: "Open shopping assistant",
+	badge: "AI shopping assistant",
+	close: "Close assistant",
+	placeholder: "Ask about products, sizes or shipping…",
+	send: "Send",
+	stop: "Stop",
+	greeting: "Hi! I can find products, check sizes and reviews, and answer store questions.",
+	viewProduct: "View",
+	addToCart: "Add to cart",
+	adding: "Opening checkout…",
+	inStockSizes: "Sizes in stock",
+	selectSize: "Select size",
+	outOfStock: "Out of stock",
+	off: "off",
+	fit: {
+		true_to_size: "True to size",
+		runs_small: "Runs small",
+		runs_large: "Runs large",
+		unknown: "Fit unclear",
+	},
+	magnitude: { none: "", half_size: "by about half a size", full_size: "by about a full size" },
+	recommended: "Recommended size",
+	sentiment: {
+		positive: "Mostly positive",
+		mixed: "Mixed",
+		negative: "Mostly negative",
+		unknown: "Not enough reviews",
+	},
+	pros: "Pros",
+	cons: "Cons",
+	sources: "Sources",
+	talkToHuman: "Talk to a human",
+	error: "Something went wrong. Please try again.",
+	retry: "Retry",
+	poweredBy: "Powered by AgentSKU",
+	newChat: "New chat",
+	thinking: "Thinking…",
+	assistantSaid: "Assistant",
+	youSaid: "You",
+};
+
+export type Strings = typeof EN;
+
+const KA: Strings = {
+	open: "სავაჭრო ასისტენტის გახსნა",
+	badge: "AI სავაჭრო ასისტენტი",
+	close: "ასისტენტის დახურვა",
+	placeholder: "იკითხეთ პროდუქტებზე, ზომებზე ან მიწოდებაზე…",
+	send: "გაგზავნა",
+	stop: "შეჩერება",
+	greeting:
+		"გამარჯობა! შემიძლია მოვძებნო პროდუქტები, გადავამოწმო ზომები და შეფასებები და ვუპასუხო მაღაზიის კითხვებს.",
+	viewProduct: "ნახვა",
+	addToCart: "კალათაში",
+	adding: "გადახდის გახსნა…",
+	inStockSizes: "ხელმისაწვდომი ზომები",
+	selectSize: "აირჩიეთ ზომა",
+	outOfStock: "არ არის მარაგში",
+	off: "ფასდაკლება",
+	fit: {
+		true_to_size: "ზომა შეესაბამება",
+		runs_small: "პატარაა",
+		runs_large: "დიდია",
+		unknown: "ზომა გაურკვეველია",
+	},
+	magnitude: {
+		none: "",
+		half_size: "დაახლოებით ნახევარი ზომით",
+		full_size: "დაახლოებით ერთი ზომით",
+	},
+	recommended: "რეკომენდებული ზომა",
+	sentiment: {
+		positive: "ძირითადად დადებითი",
+		mixed: "შერეული",
+		negative: "ძირითადად უარყოფითი",
+		unknown: "შეფასებები არასაკმარისია",
+	},
+	pros: "დადებითი",
+	cons: "უარყოფითი",
+	sources: "წყაროები",
+	talkToHuman: "ოპერატორთან დაკავშირება",
+	error: "რაღაც შეცდომა მოხდა. სცადეთ თავიდან.",
+	retry: "თავიდან",
+	poweredBy: "AgentSKU",
+	newChat: "ახალი საუბარი",
+	thinking: "ვფიქრობ…",
+	assistantSaid: "ასისტენტი",
+	youSaid: "თქვენ",
+};
+
+const TABLE: Record<string, Strings> = { en: EN, ka: KA };
+
+/** The UI language: the host page's `lang` when it is set, else the tenant's default locale. */
+export function uiLanguage(defaultLocale: string): string {
+	const tag = document.documentElement.lang || defaultLocale;
+	return tag.toLowerCase().split("-")[0] || "en";
+}
+
+export function strings(language: string): Strings {
+	return TABLE[language] ?? EN;
+}
