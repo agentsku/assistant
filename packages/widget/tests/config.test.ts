@@ -26,8 +26,8 @@ describe("embed options", () => {
 	});
 
 	it("defaults the API to where the loader is served from", () => {
-		const loader = "https://scoutelle.com/assistant/widget/loader.js";
-		expect(embedOptions({ key: "k" }, loader).apiBase).toBe("https://scoutelle.com/assistant");
+		const loader = "https://shop.example/assistant/widget/loader.js";
+		expect(embedOptions({ key: "k" }, loader).apiBase).toBe("https://shop.example/assistant");
 		expect(embedOptions({ key: "k" }, "https://x.example/widget/loader.js?v=2").apiBase).toBe(
 			"https://x.example",
 		);
