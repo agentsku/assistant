@@ -1,6 +1,5 @@
 """Redis adapters on fakeredis, the HTTP support adapter on a mock transport, tenant files."""
 
-import json
 from collections.abc import AsyncIterator
 from datetime import timedelta
 from pathlib import Path
@@ -13,8 +12,7 @@ from agentsku_assistant.adapters.redis_adapter import RedisCache, RedisRateLimit
 from agentsku_assistant.adapters.support_adapter import HttpSupportAdapter, html_to_text
 from agentsku_assistant.adapters.tenants import StaticTenantDirectory
 from agentsku_assistant.domain.models import Thread, Turn
-
-from .fakes import MemoryCache, merchant
+from agentsku_assistant.testing import MemoryCache, merchant
 
 
 @pytest.fixture
@@ -98,13 +96,11 @@ async def test_support_fetches_same_site_pages_and_caches() -> None:
     assert requested == ["https://shop.example/llms.txt", "https://shop.example/policies/returns"]
 
 
-async def test_tenant_file(tmp_path: Path) -> None:
-    path = tmp_path / "tenants.json"
-    path.write_text(
-        json.dumps([{"publishable_key": "pk_live_a", "store_domain": "a.example"}]),
-        encoding="utf-8",
+async def test_tenant_directory(tmp_path: Path) -> None:
+    (tmp_path / "a.yaml").write_text(
+        "publishable_key: pk_live_a\nstore_domain: a.example\n", encoding="utf-8"
     )
-    tenants = StaticTenantDirectory.from_file(path)
+    tenants = StaticTenantDirectory.from_directory(tmp_path)
     found = await tenants.get("pk_live_a")
     assert found is not None
     assert found.store_domain == "a.example"
@@ -160,3 +156,20 @@ def test_gemini_configured_by_project_or_key(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setenv("ASKU_GCP_PROJECT", "")
     monkeypatch.setenv("ASKU_GEMINI_API_KEY", "k")
     assert Settings(_env_file=None).gemini_configured
+
+
+async def test_research_extraction_failures_are_port_errors() -> None:
+    from types import SimpleNamespace
+
+    from agentsku_assistant.adapters.gemini_adapter import GeminiResearchAdapter, _SizingDraft
+    from agentsku_assistant.ports import PortError
+
+    async def generate_content(**_: object) -> object:
+        return SimpleNamespace(text='{"verdict": "fits great"}')
+
+    client = SimpleNamespace(
+        aio=SimpleNamespace(models=SimpleNamespace(generate_content=generate_content))
+    )
+    adapter = GeminiResearchAdapter(client=client, model="m", http=httpx2.AsyncClient())  # ty: ignore[invalid-argument-type]
+    with pytest.raises(PortError, match="invalid _SizingDraft"):
+        await adapter._extract("text", _SizingDraft)
