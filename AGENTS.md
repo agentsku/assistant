@@ -29,3 +29,23 @@
 
 - Tests use in-memory fakes (`tests/fakes.py`), a real `MerchantApp` in-process for UCP, a
   `FunctionModel` for PydanticAI, and fakeredis. No network.
+
+## Widget (`packages/widget`)
+
+- SaaS model: the embed carries only `data-key` (and `data-api` for development). All appearance
+  and content come from the tenant's `WidgetSettings` (server `domain/models.py`), which is the
+  dashboard's schema; add a setting there first, then read it in `src/config.ts`. No client-side
+  theming, no React package.
+- Host integration is events only: `AgentSKU.on(name, (detail, event) => event.preventDefault())`
+  lets a host take over `product_click` / `add_to_cart`.
+- The AgentSKU palette lives in `src/theme.ts`; keep the cyan → mint gradient for the few key
+  highlights (launcher, send, add to cart, discount) and use cyan/mint alone only as small accents.
+
+- Budgets are enforced by `pnpm build`: `loader.js` ≤ 5 KB gz (no React imports), widget ≤ 100 KB gz.
+- Never render merchant or model text as HTML; `RichText` builds React elements, every URL passes
+  `safeUrl` (https only).
+- New card types: add the event to `protocol.ts`, a renderer in `cards/`, and register it in
+  `cards/registry.ts`; the SSE parser needs no change.
+- Styles go through Tailwind classes using the `--asku-*` tokens in `widget.css`; nothing may style
+  the host page.
+- Run `pnpm verify` (biome, tsc, vitest) before finishing.

@@ -68,11 +68,20 @@ failing tool never breaks the stream; the model gets a short error to explain.
 |---|---|---|
 | `POST /v1/chat/stream` | `X-AgentSKU-Key` + allowed `Origin` | SSE: `status`, `text_delta`, `product_cards`, `size_advice`, `review_summary`, `support_escalation`, `error`, `done` |
 | `POST /v1/checkout` | key + origin | `{storeDomain, productId, variantId, quantity}` → `{url, strategy}` (UCP checkout session, else product page) |
-| `GET /v1/config?key=` | origin | public tenant config for the widget (name, locale, theme, support link) |
+| `GET /v1/config?key=` | origin | the tenant's `WidgetSettings` (appearance, branding, content) plus name, locale, support link: the widget's only config source |
 | `GET /v1/health` | none | liveness |
 | `GET /.well-known/ucp` | none | this agent's UCP profile (publishes the signing key when configured) |
 
 Amounts on the wire are integer ISO 4217 minor units, as in UCP.
+
+### Tenant widget settings
+
+`MerchantConfig.widget` (`WidgetSettings`) is everything the SaaS dashboard edits, validated on save:
+
+- `appearance`: `mode` (`dark` default, `light`, `auto`), `accent` (`#rrggbb` replacing the
+  AgentSKU gradient, or null), `position`, `offset_bottom` (0–240 px), `mobile_mode`
+- `branding`: `logo_url`, `launcher_icon_url` (https only), `show_powered_by`
+- `content`: `greeting` (≤160), `starter_prompts` (≤4 × 120)
 
 ## Redis keys
 
