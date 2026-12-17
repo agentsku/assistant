@@ -8,7 +8,6 @@ from agentsku_assistant.domain.models import (
     Turn,
 )
 from agentsku_assistant.domain.policies import (
-    connected_search_allowed,
     detect_locale,
     enforce_grounding,
     rank_policy_passages,
@@ -16,10 +15,9 @@ from agentsku_assistant.domain.policies import (
     safe_https_url,
     same_site,
 )
-from agentsku_assistant.domain.prompts import instructions
+from agentsku_assistant.domain.prompts import GUARDRAILS, instructions
 from agentsku_assistant.schemas import ProductCard, ProductCardsEvent, encode_sse
-
-from .fakes import merchant, product
+from agentsku_assistant.testing import merchant, product
 
 SRC = Source(title="RunRepeat", url="https://runrepeat.com/x")
 
@@ -81,13 +79,6 @@ def test_detect_locale() -> None:
     assert detect_locale("hello", "ka", "en") == "ka"
 
 
-def test_permission_gate_requires_pending_offer() -> None:
-    thread = Thread(id="t", tenant="pk")
-    assert not connected_search_allowed(thread)
-    thread.pending_connected_search = "nike pegasus"
-    assert connected_search_allowed(thread)
-
-
 def test_rank_policy_passages_prefers_overlap() -> None:
     docs = [
         PolicyDocument(title="Returns", url="https://s/r", text="Returns within 14 days."),
@@ -144,10 +135,38 @@ def test_sse_frames_are_camel_case() -> None:
 
 
 def test_instructions_follow_bound_tools() -> None:
-    text = instructions(merchant(), "ka", frozenset({"search_catalog"}))
+    text = instructions(merchant(), "ka", {"search_catalog": "Use search_catalog for products."})
+    assert text.startswith("You are the shopping and support assistant for Shop (shop.example).")
     assert "Georgian" in text
-    assert "search_catalog" in text
+    assert "Use search_catalog for products." in text
     assert "research_reviews" not in text
+
+
+def test_instructions_put_guardrails_before_agent_rules() -> None:
+    tenant = merchant(
+        prompt={
+            "persona": "You are Scout at {store}, on {domain}.",
+            "style": "",
+            "instructions": ["Mention free shipping over 200 GEL."],
+        }
+    )
+    text = instructions(tenant, "en", {"a": "Tool rule.", "b": ""}, ["Loyalty tier: gold."])
+    lines = text.splitlines()
+    assert lines[0] == "You are Scout at Shop, on shop.example."
+    assert lines[1] == "- Reply in English."
+    assert lines.index("- Tool rule.") > lines.index(f"- {GUARDRAILS[-1]}")
+    assert lines[-2:] == ["- Loyalty tier: gold.", "- Mention free shipping over 200 GEL."]
+    assert "- " not in lines  # empty tool rules are dropped
+
+
+def test_agent_config_rejects_unknown_keys() -> None:
+    import pytest
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError, match="persona_typo"):
+        merchant(prompt={"persona_typo": "x"})
+    with pytest.raises(ValidationError, match="colour"):
+        merchant(widget={"appearance": {"colour": "red"}})
 
 
 def test_widget_settings_are_validated_on_save() -> None:

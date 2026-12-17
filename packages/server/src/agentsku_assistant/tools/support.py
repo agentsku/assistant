@@ -8,6 +8,7 @@ from ..domain.policies import rank_policy_passages, safe_https_url
 from ..ports import ToolSpec
 from ..schemas import SupportEscalationEvent
 from .context import TurnContext
+from .registry import Requires, Tool
 
 
 def _escalate(ctx: TurnContext) -> bool:
@@ -26,14 +27,11 @@ class SupportArgs(BaseModel):
     question: str = Field(min_length=1, max_length=500)
 
 
-class GetSupportAnswer:
+class GetSupportAnswer(Tool):
     """get_support_answer: passages from llms.txt and policy pages relevant to the question."""
 
     name = "get_support_answer"
-
-    def applies(self, ctx: TurnContext) -> bool:
-        """When a support port is configured."""
-        return ctx.ports.support is not None
+    requires = Requires(ports=frozenset({"support"}))
 
     def bind(self, ctx: TurnContext) -> ToolSpec:
         """Bind to `ctx`."""
@@ -58,6 +56,9 @@ class GetSupportAnswer:
             args_model=SupportArgs,
             handler=handler,
             status_label="Checking store policies...",
+            instructions="For shipping, returns, customs, payment, order or policy questions,"
+            " call get_support_answer and answer only from the passages it returns, citing them.",
+            cites_sources=True,
         )
 
 
@@ -67,7 +68,7 @@ class RequestHumanArgs(BaseModel):
     reason: str = Field(default="", max_length=200)
 
 
-class RequestHuman:
+class RequestHuman(Tool):
     """request_human: show the merchant's human-support button."""
 
     name = "request_human"
@@ -87,4 +88,6 @@ class RequestHuman:
             description="Show the shopper a button to contact a human at the store.",
             args_model=RequestHumanArgs,
             handler=handler,
+            instructions="If the shopper is frustrated, asks for a person, or you cannot help,"
+            " call request_human: it shows a button to contact the store's team.",
         )

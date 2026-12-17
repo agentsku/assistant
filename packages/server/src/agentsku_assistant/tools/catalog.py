@@ -4,10 +4,11 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from ..domain.models import CatalogQuery, Product
+from ..domain.models import Capability, CatalogQuery, Product
 from ..ports import ToolSpec
 from ..schemas import ProductCard, ProductCardsEvent
 from .context import TurnContext
+from .registry import Requires, Tool
 
 
 def product_brief(product: Product) -> dict[str, Any]:
@@ -75,14 +76,11 @@ class SearchCatalogArgs(BaseModel):
     limit: int = Field(default=6, ge=1, le=12)
 
 
-class SearchCatalog:
+class SearchCatalog(Tool):
     """search_catalog: the store's own catalog, the first stop for every product request."""
 
     name = "search_catalog"
-
-    def applies(self, ctx: TurnContext) -> bool:
-        """When the store advertises the UCP catalog capability."""
-        return ctx.capabilities.catalog
+    requires = Requires(capabilities=frozenset({Capability.CATALOG}))
 
     def bind(self, ctx: TurnContext) -> ToolSpec:
         """Bind to `ctx`."""
@@ -111,6 +109,26 @@ class SearchCatalog:
             args_model=SearchCatalogArgs,
             handler=handler,
             status_label="Searching store catalog...",
+            instructions=" ".join(
+                [
+                    (
+                        "Use search_catalog for any product request. Map the shopper's words to"
+                        " filters (brand, size, max price in minor units with currency) and keep"
+                        " `query` short."
+                    ),
+                    *(
+                        [
+                            (
+                                "When search_catalog says connected stores may be searched, ask the"
+                                " shopper whether you may search connected partner stores live."
+                                " Never search them unasked."
+                            )
+                        ]
+                        if ctx.merchant.connected_stores
+                        else []
+                    ),
+                ]
+            ),
         )
 
 
@@ -123,14 +141,11 @@ class LookupProductArgs(BaseModel):
     )
 
 
-class LookupProduct:
+class LookupProduct(Tool):
     """lookup_product: live variants, stock and store metadata for one product."""
 
     name = "lookup_product"
-
-    def applies(self, ctx: TurnContext) -> bool:
-        """When the store advertises the UCP catalog capability."""
-        return ctx.capabilities.catalog
+    requires = Requires(capabilities=frozenset({Capability.CATALOG}))
 
     def bind(self, ctx: TurnContext) -> ToolSpec:
         """Bind to `ctx`."""
@@ -171,4 +186,6 @@ class LookupProduct:
             args_model=LookupProductArgs,
             handler=handler,
             status_label="Checking product details...",
+            instructions="Use lookup_product for questions about one product already shown"
+            " (stock in a size, variants, price); pass its id exactly as given.",
         )

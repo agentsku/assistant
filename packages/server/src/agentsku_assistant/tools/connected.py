@@ -11,6 +11,7 @@ from ..ports import ToolSpec
 from ..schemas import ProductCard, ProductCardsEvent
 from .catalog import product_brief, run_search
 from .context import TurnContext
+from .registry import Tool
 
 log = logging.getLogger(__name__)
 
@@ -24,7 +25,7 @@ class SearchConnectedArgs(BaseModel):
     size: str | None = Field(default=None, description="Size the shopper needs, if any.")
 
 
-class SearchConnectedStores:
+class SearchConnectedStores(Tool):
     """Parallel UCP search across the tenant's connected stores, each under its own timeout."""
 
     name = "search_connected_stores"
@@ -69,6 +70,9 @@ class SearchConnectedStores:
             handler=handler,
             status_label="Checking connected UCP stores...",
             timeout_seconds=self._timeout + 2,
+            instructions="You asked the shopper whether to search connected stores. If their"
+            " reply agrees, call search_connected_stores with shopper_confirmed=true; if not, do"
+            " not call it.",
         )
 
     async def _one(self, ctx: TurnContext, store: str, query: CatalogQuery) -> list[Product] | None:

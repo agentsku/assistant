@@ -10,7 +10,6 @@ UCP_PROFILE_TTL = timedelta(hours=1)
 RESEARCH_TTL = timedelta(days=30)
 THREAD_TTL = timedelta(hours=24)
 RATE_LIMIT_WINDOW = timedelta(minutes=1)
-MERCHANT_CONFIG_TTL = timedelta(minutes=10)
 POLICY_DOCS_TTL = timedelta(hours=1)
 
 
@@ -37,11 +36,6 @@ def thread(tenant: str, thread_id: str) -> str:
 def rate_limit(publishable_key: str, client: str, scope: str = "chat") -> str:
     """The sliding window for one publishable key, client IP and endpoint scope."""
     return f"{PREFIX}:ratelimit:{scope}:{publishable_key}:{client}"
-
-
-def merchant_config(publishable_key: str) -> str:
-    """A tenant's cached configuration."""
-    return f"{PREFIX}:merchant:config:{publishable_key}"
 
 
 def policy_docs(domain: str) -> str:

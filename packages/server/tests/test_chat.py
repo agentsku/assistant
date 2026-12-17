@@ -10,9 +10,7 @@ from agentsku_assistant.domain.models import CatalogQuery, Product, StoreCapabil
 from agentsku_assistant.orchestrator import ChatService
 from agentsku_assistant.ports import PortError, ToolSpec
 from agentsku_assistant.schemas import ChatRequest
-from agentsku_assistant.tools import Ports, ToolRegistry, TurnContext, default_registry
-
-from .fakes import (
+from agentsku_assistant.testing import (
     FakeCatalog,
     FakeResearch,
     FakeSupport,
@@ -22,6 +20,7 @@ from .fakes import (
     merchant,
     product,
 )
+from agentsku_assistant.tools import Ports, Tool, ToolRegistry, TurnContext, default_registry
 
 
 def service(
@@ -245,11 +244,8 @@ class SlowArgs(BaseModel):
     pass
 
 
-class SlowTool:
+class SlowTool(Tool):
     name = "slow"
-
-    def applies(self, ctx: TurnContext) -> bool:
-        return True
 
     def bind(self, ctx: TurnContext) -> ToolSpec:
         async def handler(args: BaseModel) -> dict[str, Any]:

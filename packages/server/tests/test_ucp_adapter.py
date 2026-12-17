@@ -20,11 +20,10 @@ from ucp.testing import (
 from agentsku_assistant.adapters.checkout_strategies import UCPCheckoutStrategy
 from agentsku_assistant.adapters.ucp_adapter import UCPCatalogAdapter
 from agentsku_assistant.container import agent_profile, agent_profile_document
-from agentsku_assistant.domain.models import CatalogQuery
+from agentsku_assistant.domain.models import Capability, CatalogQuery
 from agentsku_assistant.ports import CheckoutTarget, PortError
 from agentsku_assistant.settings import Settings
-
-from .fakes import MemoryCache
+from agentsku_assistant.testing import MemoryCache
 
 HOST = "shop.example"
 
@@ -59,10 +58,11 @@ async def shop() -> AsyncGenerator[tuple[UCPCatalogAdapter, UCPClient, MemoryCac
 async def test_capabilities_are_discovered_and_cached() -> None:
     async with shop() as (adapter, _, cache):
         caps = await adapter.capabilities(HOST)
-        assert caps.catalog
-        assert caps.checkout
-        assert not caps.ap2
-        assert cache.data["asku:ucp:profile:shop.example"]["catalog"] is True
+        assert caps.supports(Capability.CATALOG, Capability.CHECKOUT)
+        assert not caps.supports(Capability.AP2_MANDATE)
+        assert caps.version(Capability.CATALOG)
+        cached = cache.data["asku:ucp:profile:shop.example"]["versions"]
+        assert Capability.CATALOG in cached
 
 
 async def test_search_maps_ucp_items_to_products() -> None:
@@ -115,3 +115,11 @@ async def test_signed_agent_profile_publishes_public_key() -> None:
     ucp = document["ucp"]
     assert isinstance(ucp, dict)
     assert "dev.ucp.shopping.catalog" in ucp["capabilities"]
+
+
+async def test_unreadable_cached_capabilities_are_rediscovered() -> None:
+    async with shop() as (adapter, _, cache):
+        cache.data["asku:ucp:profile:shop.example"] = {"catalog": True, "checkout": True}
+        caps = await adapter.capabilities(HOST)
+        assert caps.supports(Capability.CATALOG)
+        assert "versions" in cache.data["asku:ucp:profile:shop.example"]
