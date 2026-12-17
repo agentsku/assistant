@@ -1,0 +1,91 @@
+"""Redis 8 adapters: the JSON cache, conversation threads and the sliding-window rate limiter.
+
+Redis is the only stateful store in v1, so API containers stay stateless and scale out freely.
+"""
+
+import json
+import secrets
+import time
+from datetime import timedelta
+from typing import Any
+
+from pydantic import ValidationError
+from redis.asyncio import Redis
+
+from ..domain import keys
+from ..domain.models import Thread
+
+
+class RedisCache:
+    """CachePort on Redis strings holding JSON."""
+
+    def __init__(self, redis: Redis) -> None:
+        """Use `redis`."""
+        self._redis = redis
+
+    async def get(self, key: str) -> Any | None:
+        """The JSON value at `key`, or None when missing or unreadable."""
+        raw = await self._redis.get(key)
+        if raw is None:
+            return None
+        try:
+            return json.loads(raw)
+        except ValueError:
+            return None
+
+    async def set(self, key: str, value: Any, ttl: timedelta) -> None:
+        """Store `value` as JSON for `ttl`."""
+        await self._redis.set(key, json.dumps(value, separators=(",", ":")), px=_ms(ttl))
+
+
+class RedisThreadStore:
+    """ThreadStore on Redis: one JSON document per thread, expiring after inactivity."""
+
+    def __init__(self, redis: Redis) -> None:
+        """Use `redis`."""
+        self._redis = redis
+
+    async def load(self, tenant: str, thread_id: str) -> Thread | None:
+        """The thread, or None when unknown, expired or corrupt."""
+        raw = await self._redis.get(keys.thread(tenant, thread_id))
+        if raw is None:
+            return None
+        try:
+            return Thread.model_validate_json(raw)
+        except ValidationError:
+            return None
+
+    async def save(self, thread: Thread, ttl: timedelta) -> None:
+        """Store `thread`, resetting its expiry."""
+        await self._redis.set(
+            keys.thread(thread.tenant, thread.id), thread.model_dump_json(), px=_ms(ttl)
+        )
+
+
+class RedisRateLimiter:
+    """A sliding-window limiter on a sorted set of hit timestamps, one set per key.
+
+    The trim, add, count and expiry run in one MULTI transaction, so concurrent replicas count
+    every hit; a request over the limit still counts, which keeps hammering clients locked out.
+    """
+
+    def __init__(self, redis: Redis) -> None:
+        """Use `redis`."""
+        self._redis = redis
+
+    async def allow(self, key: str, limit: int, window: timedelta) -> bool:
+        """Record a hit; False when more than `limit` hits fall within `window`."""
+        now = time.time()
+        member = f"{now:.6f}:{secrets.token_hex(4)}"
+        async with self._redis.pipeline(transaction=True) as pipe:
+            pipe.zremrangebyscore(key, 0, now - window.total_seconds())
+            pipe.zadd(key, {member: now})
+            pipe.zcard(key)
+            pipe.pexpire(key, _ms(window))
+            _, _, count, _ = await pipe.execute()
+        return int(count) <= limit
+
+
+def _ms(ttl: timedelta) -> int:
+    """`ttl` in whole milliseconds, at least 1."""
+    return max(1, int(ttl.total_seconds() * 1000))
