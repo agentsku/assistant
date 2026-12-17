@@ -6,11 +6,15 @@ any origin, and every real request is checked against the tenant's Origin allowl
 work is done; only allowed origins get CORS headers back.
 """
 
+import asyncio
+import re
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 from contextlib import AsyncExitStack, asynccontextmanager
+from pathlib import Path
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Header, Request
-from fastapi.responses import JSONResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 
 from ..container import Container
 from ..domain.models import MerchantConfig
@@ -37,6 +41,105 @@ def client_ip(request: Request, trusted_hops: int) -> str:
         return peer
     chain = [p.strip() for p in request.headers.get("x-forwarded-for", "").split(",") if p.strip()]
     return chain[-trusted_hops] if len(chain) >= trusted_hops else peer
+
+
+HEARTBEAT = b": ping\n\n"
+"""An SSE comment. Clients ignore it; proxies (Cloudflare cuts idle responses after ~100 s) see
+bytes flowing while a slow tool such as grounded research runs."""
+
+
+async def with_heartbeat[T](source: AsyncIterator[T], interval: float) -> AsyncGenerator[T | None]:
+    """Items from `source`, with None whenever `interval` seconds pass without one.
+
+    The pending read runs as a task that is awaited, never cancelled, on a heartbeat, so the
+    source generator is not interrupted mid-step; it is closed if the consumer stops early.
+    """
+    iterator = aiter(source)
+    pending: asyncio.Task[T] | None = None
+    try:
+        while True:
+            pending = pending or asyncio.ensure_future(anext(iterator))
+            done, _ = await asyncio.wait({pending}, timeout=interval)
+            if not done:
+                yield None
+                continue
+            try:
+                item = pending.result()
+            except StopAsyncIteration:
+                pending = None
+                return
+            pending = None
+            yield item
+    finally:
+        if pending is not None:
+            pending.cancel()
+            await asyncio.gather(pending, return_exceptions=True)
+        closer = getattr(iterator, "aclose", None)
+        if closer is not None:
+            await closer()
+
+
+WIDGET_FILE = re.compile(r"^((loader|widget\.[A-Za-z0-9_-]+)\.js|assistant-mark\.svg)$")
+"""The only names served from the widget directory, so no path can escape it."""
+
+
+def widget_response(directory: Path, name: str, accept_encoding: str) -> Response:
+    """A built widget file with its caching policy, gzipped when the client accepts it.
+
+    loader.js and the Assistant mark are cached for 5 minutes so changes roll out quickly; hashed
+    widget files never change, so they are immutable. The SVG gets a no-script CSP in case it is
+    opened directly. `Access-Control-Allow-Origin: *` is required because the loader fetches
+    the widget with crossorigin="anonymous" from the merchant's page.
+    """
+    if not WIDGET_FILE.match(name):
+        return Response(status_code=404)
+    path = directory / name
+    if not path.is_file():
+        return Response(status_code=404)
+    svg = name.endswith(".svg")
+    media_type = "image/svg+xml" if svg else "text/javascript"
+    headers = {
+        "Cache-Control": "public, max-age=31536000, immutable"
+        if name.startswith("widget.")
+        else "public, max-age=300, stale-while-revalidate=86400",
+        "Access-Control-Allow-Origin": "*",
+        "Cross-Origin-Resource-Policy": "cross-origin",
+        "X-Content-Type-Options": "nosniff",
+        "Vary": "Accept-Encoding",
+    }
+    if svg:
+        headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'"
+    gz = path.with_name(name + ".gz")
+    if "gzip" in accept_encoding and gz.is_file():
+        return FileResponse(
+            gz,
+            media_type=media_type,
+            headers=headers | {"Content-Encoding": "gzip"},
+        )
+    return FileResponse(path, media_type=media_type, headers=headers)
+
+
+def request_origin(request: Request) -> str | None:
+    """The page origin the request comes from: the Origin header, else the Referer's origin.
+
+    Browsers omit Origin on same-origin GET requests (the widget's config fetch when it is served
+    from the store's own domain), so the Referer, which the widget sends with
+    `referrerPolicy: "origin"`, stands in. Either way only browsers are constrained by this check;
+    rate limits and quotas are what bound non-browser clients.
+    """
+    origin = request.headers.get("origin")
+    if origin:
+        return origin
+    referer = request.headers.get("referer")
+    if not referer:
+        return None
+    try:
+        parts = urlsplit(referer)
+    except ValueError:
+        return None
+    if not parts.scheme or not parts.netloc:
+        return None
+    return f"{parts.scheme}://{parts.netloc}"
 
 
 def _cors(origin: str | None) -> dict[str, str]:
@@ -73,12 +176,12 @@ def create_app(factory: ContainerFactory) -> FastAPI:
         return request.app.state.container
 
     async def tenant(request: Request, key: str | None) -> MerchantConfig:
-        return await container(request).guard.tenant(key, request.headers.get("origin"))
+        return await container(request).guard.tenant(key, request_origin(request))
 
     @app.options("/v1/{path:path}")
     async def preflight(request: Request) -> Response:
         """Answer CORS preflights; the real request enforces the tenant's origins."""
-        headers = _cors(request.headers.get("origin"))
+        headers = _cors(request_origin(request))
         if headers:
             headers |= {
                 "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
@@ -86,6 +189,14 @@ def create_app(factory: ContainerFactory) -> FastAPI:
                 "Access-Control-Max-Age": str(container(request).settings.cors_max_age),
             }
         return Response(status_code=204, headers=headers)
+
+    @app.api_route("/widget/{name}", methods=["GET", "HEAD"])
+    async def widget(request: Request, name: str) -> Response:
+        """The embeddable widget: loader.js and the hashed bundle it loads."""
+        directory = container(request).settings.widget_dir
+        if directory is None:
+            return Response(status_code=404)
+        return widget_response(directory, name, request.headers.get("accept-encoding", ""))
 
     @app.get("/v1/health")
     async def health() -> dict[str, str]:
@@ -102,7 +213,7 @@ def create_app(factory: ContainerFactory) -> FastAPI:
     @app.get("/v1/config")
     async def config(request: Request, key: str) -> Response:
         """The tenant's widget settings: the widget's only configuration source."""
-        origin = request.headers.get("origin")
+        origin = request_origin(request)
         try:
             merchant = await tenant(request, key)
         except AccessDenied as exc:
@@ -119,7 +230,7 @@ def create_app(factory: ContainerFactory) -> FastAPI:
         key: str | None = Header(default=None, alias=KEY_HEADER),
     ) -> Response:
         """Stream one assistant turn as Server-Sent Events."""
-        origin = request.headers.get("origin")
+        origin = request_origin(request)
         app_container = container(request)
         try:
             merchant = await tenant(request, key)
@@ -138,8 +249,10 @@ def create_app(factory: ContainerFactory) -> FastAPI:
 
         async def frames() -> AsyncIterator[bytes]:
             try:
-                async for event in service.stream(merchant, body):
-                    yield encode_sse(event)
+                async for frame in with_heartbeat(
+                    service.stream(merchant, body), app_container.settings.sse_heartbeat_seconds
+                ):
+                    yield HEARTBEAT if frame is None else encode_sse(frame)
             except Exception:
                 yield encode_sse(ErrorEvent(code="internal", message="Something went wrong."))
                 raise
@@ -158,9 +271,13 @@ def create_app(factory: ContainerFactory) -> FastAPI:
         key: str | None = Header(default=None, alias=KEY_HEADER),
     ) -> Response:
         """Where to send the shopper to buy a variant: the best checkout strategy the store supports."""
-        origin = request.headers.get("origin")
+        origin = request_origin(request)
+        app_container = container(request)
         try:
             merchant = await tenant(request, key)
+            await app_container.guard.admit_checkout(
+                merchant, client_ip(request, app_container.settings.trusted_proxy_hops)
+            )
         except AccessDenied as exc:
             return _denied(exc)
         if body.store_domain not in {merchant.store_domain, *merchant.connected_stores}:

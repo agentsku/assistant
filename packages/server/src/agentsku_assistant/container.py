@@ -3,6 +3,7 @@
 from contextlib import AsyncExitStack
 from dataclasses import dataclass
 
+import httpx2
 from pydantic_ai.models.google import GoogleModel
 from pydantic_ai.providers.google import GoogleProvider
 from redis.asyncio import Redis
@@ -12,7 +13,7 @@ from ucp.protocol.discovery import AgentProfile
 from ucp.protocol.versions import DEFAULT_UCP_VERSION
 
 from .adapters.checkout_strategies import UCPCheckoutStrategy, URLRedirectStrategy
-from .adapters.gemini_adapter import GeminiResearchAdapter
+from .adapters.gemini_adapter import GeminiResearchAdapter, gemini_client
 from .adapters.pydantic_ai_runtime import PydanticAIRuntime
 from .adapters.redis_adapter import RedisCache, RedisRateLimiter, RedisThreadStore
 from .adapters.support_adapter import HttpSupportAdapter
@@ -94,12 +95,17 @@ async def build(settings: Settings, stack: AsyncExitStack) -> Container:
     research = None
     chat = None
     support = HttpSupportAdapter(http, cache)
-    if settings.gemini_api_key is not None:
-        key = settings.gemini_api_key.get_secret_value()
-        gemini = GeminiResearchAdapter(api_key=key, model=settings.research_model, http=http)
-        stack.push_async_callback(gemini.aclose)
-        research = gemini
-        model = GoogleModel(settings.agent_model, provider=GoogleProvider(api_key=key))
+    if settings.gemini_configured:
+        api_http = httpx2.AsyncClient(follow_redirects=False)
+        stack.push_async_callback(api_http.aclose)
+        client = gemini_client(
+            http=api_http,
+            api_key=settings.gemini_api_key.get_secret_value() if settings.gemini_api_key else None,
+            project=settings.gcp_project,
+            location=settings.gcp_location,
+        )
+        research = GeminiResearchAdapter(client=client, model=settings.research_model, http=http)
+        model = GoogleModel(settings.agent_model, provider=GoogleProvider(client=client))
         chat = ChatService(
             runtime=PydanticAIRuntime(model, max_requests=settings.agent_max_requests),
             registry=default_registry(),

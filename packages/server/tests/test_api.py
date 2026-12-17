@@ -1,13 +1,16 @@
 """The HTTP adapter: access control, CORS, SSE framing and checkout, with in-memory ports."""
 
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack
+from pathlib import Path
 
 import httpx2
 import pytest
 
 from agentsku_assistant.adapters.tenants import StaticTenantDirectory
 from agentsku_assistant.api import create_app
+from agentsku_assistant.api.app import with_heartbeat
 from agentsku_assistant.checkout import CheckoutService
 from agentsku_assistant.container import Container
 from agentsku_assistant.domain.models import StoreCapabilities
@@ -46,8 +49,20 @@ class LinkStrategy:
         return f"https://{target.store}/p/{target.product_id}?variant={target.variant_id}"
 
 
+class SlowRuntime(ScriptedRuntime):
+    async def stream(self, **kwargs):
+        await asyncio.sleep(0.05)
+        async for delta in super().stream(**kwargs):
+            yield delta
+
+
 def build_container(
-    *, chat: bool = True, rate_limit: int = 30, fail_checkout: bool = False
+    *,
+    chat: bool = True,
+    rate_limit: int = 30,
+    fail_checkout: bool = False,
+    checkout_limit: int = 10,
+    slow_runtime: bool = False,
 ) -> Container:
     catalog = FakeCatalog({"shop.example": [product()]})
     tenants = StaticTenantDirectory(
@@ -59,15 +74,19 @@ def build_container(
         ]
     )
     service = ChatService(
-        runtime=ScriptedRuntime(script=[("search_catalog", {"query": "runner"})]),
+        runtime=(SlowRuntime if slow_runtime else ScriptedRuntime)(
+            script=[("search_catalog", {"query": "runner"})]
+        ),
         registry=default_registry(),
         ports=Ports(catalog=catalog, cache=MemoryCache()),
         threads=MemoryThreads(),
     )
     return Container(
-        settings=Settings(trusted_proxy_hops=1),
+        settings=Settings(trusted_proxy_hops=1, sse_heartbeat_seconds=0.01),
         tenants=tenants,
-        guard=AccessGuard(tenants=tenants, limiter=CountingLimiter()),
+        guard=AccessGuard(
+            tenants=tenants, limiter=CountingLimiter(), checkout_per_minute=checkout_limit
+        ),
         chat=service if chat else None,
         checkout=CheckoutService(catalog=catalog, strategies=[LinkStrategy(fail_checkout)]),
         agent_profile={"ucp": {"version": "2026-08-25"}, "keys": []},
@@ -94,6 +113,8 @@ async def client(request: pytest.FixtureRequest) -> AsyncIterator[httpx2.AsyncCl
 def parse_sse(body: str) -> list[tuple[str, str]]:
     frames = []
     for block in body.strip().split("\n\n"):
+        if block.startswith(":"):
+            continue
         lines = dict(line.split(": ", 1) for line in block.splitlines())
         frames.append((lines["event"], lines["data"]))
     return frames
@@ -211,3 +232,109 @@ async def test_checkout_failure(client: httpx2.AsyncClient) -> None:
     body = {"storeDomain": "shop.example", "productId": "p1", "variantId": "p1-43"}
     response = await client.post("/v1/checkout", json=body, headers=KEY | {"Origin": ORIGIN})
     assert response.status_code == 422
+
+
+@pytest.mark.parametrize("client", [{"checkout_limit": 2}], indirect=True)
+async def test_checkout_rate_limit(client: httpx2.AsyncClient) -> None:
+    body = {"storeDomain": "shop.example", "productId": "p1", "variantId": "p1-43"}
+    headers = KEY | {"Origin": ORIGIN, "X-Forwarded-For": "198.51.100.7"}
+    codes = [
+        (await client.post("/v1/checkout", json=body, headers=headers)).status_code
+        for _ in range(3)
+    ]
+    assert codes == [200, 200, 429]
+    other_ip = headers | {"X-Forwarded-For": "198.51.100.8"}
+    assert (await client.post("/v1/checkout", json=body, headers=other_ip)).status_code == 200
+
+
+async def test_heartbeat_fills_idle_gaps_and_closes_the_source() -> None:
+    closed: list[bool] = []
+
+    async def slow() -> AsyncIterator[str]:
+        try:
+            yield "a"
+            await asyncio.sleep(0.05)
+            yield "b"
+        finally:
+            closed.append(True)
+
+    out = [item async for item in with_heartbeat(slow(), 0.01)]
+    assert out[0] == "a"
+    assert out[-1] == "b"
+    assert None in out
+    assert closed == [True]
+
+
+async def test_heartbeat_consumer_stopping_early_closes_a_running_source() -> None:
+    closed: list[bool] = []
+
+    async def never() -> AsyncIterator[str]:
+        try:
+            await asyncio.sleep(10)
+            yield "never"
+        finally:
+            closed.append(True)
+
+    stream = with_heartbeat(never(), 0.01)
+    assert await anext(stream) is None
+    await stream.aclose()
+    assert closed == [True]
+
+
+@pytest.mark.parametrize("client", [{"slow_runtime": True}], indirect=True)
+async def test_chat_stream_sends_keepalive_comments(client: httpx2.AsyncClient) -> None:
+    response = await client.post(
+        "/v1/chat/stream", json={"message": "x"}, headers=KEY | {"Origin": ORIGIN}
+    )
+    assert response.status_code == 200
+    assert ": ping\n\n" in response.text
+    assert [name for name, _ in parse_sse(response.text)][-1] == "done"
+
+
+def test_widget_files_are_served_with_their_cache_policy(tmp_path: Path) -> None:
+    import gzip
+
+    from agentsku_assistant.api.app import widget_response
+
+    (tmp_path / "loader.js").write_text("loader()")
+    (tmp_path / "widget.AbC123.js").write_text("widget()")
+    (tmp_path / "widget.AbC123.js.gz").write_bytes(gzip.compress(b"widget()"))
+    (tmp_path / "secret.txt").write_text("nope")
+
+    loader = widget_response(tmp_path, "loader.js", "")
+    assert loader.status_code == 200
+    assert loader.headers["cache-control"].startswith("public, max-age=300")
+    assert loader.headers["access-control-allow-origin"] == "*"
+    assert loader.media_type == "text/javascript"
+
+    bundle = widget_response(tmp_path, "widget.AbC123.js", "gzip, br")
+    assert bundle.headers["content-encoding"] == "gzip"
+    assert "immutable" in bundle.headers["cache-control"]
+    plain = widget_response(tmp_path, "widget.AbC123.js", "")
+    assert "content-encoding" not in plain.headers
+
+    (tmp_path / "assistant-mark.svg").write_text("<svg/>")
+    mark = widget_response(tmp_path, "assistant-mark.svg", "")
+    assert mark.media_type == "image/svg+xml"
+    assert mark.headers["content-security-policy"].startswith("default-src 'none'")
+    assert mark.headers["access-control-allow-origin"] == "*"
+
+    for name in ("secret.txt", "../secret.txt", "widget.missing.js", "loader.js.gz", "x.svg"):
+        assert widget_response(tmp_path, name, "").status_code == 404
+
+
+async def test_widget_route_is_off_without_a_widget_dir(client: httpx2.AsyncClient) -> None:
+    assert (await client.get("/widget/loader.js")).status_code == 404
+
+
+async def test_same_origin_config_uses_the_referer(client: httpx2.AsyncClient) -> None:
+    ok = await client.get(
+        "/v1/config", params={"key": "pk_test_shop"}, headers={"Referer": "https://shop.example/"}
+    )
+    assert ok.status_code == 200
+    wrong = await client.get(
+        "/v1/config", params={"key": "pk_test_shop"}, headers={"Referer": "https://evil.example/x"}
+    )
+    assert wrong.status_code == 403
+    none = await client.get("/v1/config", params={"key": "pk_test_shop"})
+    assert none.status_code == 403

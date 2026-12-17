@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 
 import httpx2
 from google import genai
+from google.auth.credentials import Credentials
 from google.genai import errors, types
 from pydantic import BaseModel, Field
 
@@ -30,6 +31,41 @@ log = logging.getLogger(__name__)
 _SEARCH = types.Tool(google_search=types.GoogleSearch())
 _REDIRECT_HOST = "vertexaisearch.cloud.google.com"
 _RETRY_STATUSES = [408, 429, 500, 502, 503, 504]
+
+
+def gemini_client(
+    *,
+    http: httpx2.AsyncClient,
+    api_key: str | None = None,
+    project: str | None = None,
+    location: str = "global",
+    credentials: Credentials | None = None,
+) -> genai.Client:
+    """A Gemini client: the Gemini Developer API with `api_key`, or Vertex AI in `project`.
+
+    Vertex AI bills the Google Cloud project, so trial and startup credits pay for it; it
+    authenticates with Application Default Credentials (on a GCE VM, the attached service account)
+    unless `credentials` are given. `http` must not follow redirects, so a credential never leaves
+    Google's hosts.
+    """
+    options = types.HttpOptions(
+        httpx_async_client=http,
+        timeout=60_000,
+        retry_options=types.HttpRetryOptions(
+            attempts=3, initial_delay=1.0, max_delay=10, http_status_codes=_RETRY_STATUSES
+        ),
+    )
+    if project:
+        return genai.Client(
+            enterprise=True,
+            project=project,
+            location=location,
+            credentials=credentials,
+            http_options=options,
+        )
+    if not api_key:
+        raise ValueError("a Gemini API key or a Google Cloud project is required")
+    return genai.Client(api_key=api_key, http_options=options)
 
 
 class _ReviewDraft(BaseModel):
@@ -66,30 +102,16 @@ class GeminiResearchAdapter:
     def __init__(
         self,
         *,
-        api_key: str,
+        client: genai.Client,
         model: str,
         http: httpx2.AsyncClient,
         concurrency: int = 4,
     ) -> None:
-        """Call `model` with `api_key`; `http` resolves grounding redirect links."""
+        """Call `model` through `client`; `http` resolves grounding redirect links."""
         self._model = model
         self._http = http
-        self._api_http = httpx2.AsyncClient(follow_redirects=False)
-        self._client = genai.Client(
-            api_key=api_key,
-            http_options=types.HttpOptions(
-                httpx_async_client=self._api_http,
-                timeout=60_000,
-                retry_options=types.HttpRetryOptions(
-                    attempts=3, initial_delay=1.0, max_delay=10, http_status_codes=_RETRY_STATUSES
-                ),
-            ),
-        )
+        self._client = client
         self._slots = asyncio.Semaphore(concurrency)
-
-    async def aclose(self) -> None:
-        """Close the API client."""
-        await self._api_http.aclose()
 
     async def reviews(self, brand: str, model: str, question: str) -> GroundedReviews:
         """Grounded buyer-review consensus for one model."""

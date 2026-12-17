@@ -34,9 +34,9 @@ def thread(tenant: str, thread_id: str) -> str:
     return f"{PREFIX}:thread:{tenant}:{thread_id}"
 
 
-def rate_limit(publishable_key: str, client: str) -> str:
-    """The sliding window for one publishable key and client IP."""
-    return f"{PREFIX}:ratelimit:{publishable_key}:{client}"
+def rate_limit(publishable_key: str, client: str, scope: str = "chat") -> str:
+    """The sliding window for one publishable key, client IP and endpoint scope."""
+    return f"{PREFIX}:ratelimit:{scope}:{publishable_key}:{client}"
 
 
 def merchant_config(publishable_key: str) -> str:

@@ -123,3 +123,40 @@ def test_blank_secrets_are_unset(monkeypatch: pytest.MonkeyPatch) -> None:
     assert settings.gemini_api_key is None
     assert settings.ucp_signing_key_pem is None
     assert settings.buyer_country is None
+
+
+async def test_gemini_client_uses_vertex_for_a_project_else_the_api_key() -> None:
+    from google.auth.credentials import AnonymousCredentials
+
+    from agentsku_assistant.adapters.gemini_adapter import gemini_client
+
+    async with httpx2.AsyncClient() as http:
+        studio = gemini_client(http=http, api_key="test-key")
+        assert studio.vertexai is False
+
+        vertex = gemini_client(
+            http=http,
+            api_key="ignored-when-a-project-is-set",
+            project="agentsku-prod",
+            location="global",
+            credentials=AnonymousCredentials(),
+        )
+        assert vertex.vertexai is True
+        assert vertex._api_client.project == "agentsku-prod"
+        assert vertex._api_client.location == "global"
+
+        with pytest.raises(ValueError, match="API key or a Google Cloud project"):
+            gemini_client(http=http)
+
+
+def test_gemini_configured_by_project_or_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    from agentsku_assistant.settings import Settings
+
+    for name in ("ASKU_GEMINI_API_KEY", "ASKU_GCP_PROJECT"):
+        monkeypatch.delenv(name, raising=False)
+    assert not Settings(_env_file=None).gemini_configured
+    monkeypatch.setenv("ASKU_GCP_PROJECT", "agentsku-prod")
+    assert Settings(_env_file=None).gemini_configured
+    monkeypatch.setenv("ASKU_GCP_PROJECT", "")
+    monkeypatch.setenv("ASKU_GEMINI_API_KEY", "k")
+    assert Settings(_env_file=None).gemini_configured

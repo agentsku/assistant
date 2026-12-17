@@ -3,7 +3,7 @@
 Framework-free so any inbound adapter (HTTP today, Telegram or MCP later) applies the same rules.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
 from ..domain import keys
@@ -50,6 +50,9 @@ class AccessGuard:
 
     tenants: TenantDirectory
     limiter: RateLimiter
+    checkout_per_minute: int = field(default=10)
+    """Checkout handoffs per key and IP per minute. Each may create a UCP checkout session on the
+    store, so the budget is far below chat's."""
 
     async def tenant(self, publishable_key: str | None, origin: str | None) -> MerchantConfig:
         """The tenant for `publishable_key` when `origin` may use it; else AccessDenied."""
@@ -69,3 +72,9 @@ class AccessGuard:
             key, merchant.rate_limit_per_minute, keys.RATE_LIMIT_WINDOW
         ):
             raise AccessDenied("rate_limited", "Too many messages. Try again in a minute.", 429)
+
+    async def admit_checkout(self, merchant: MerchantConfig, client_ip: str) -> None:
+        """Count one checkout handoff; AccessDenied (429) beyond `checkout_per_minute`."""
+        key = keys.rate_limit(merchant.publishable_key, client_ip, scope="checkout")
+        if not await self.limiter.allow(key, self.checkout_per_minute, keys.RATE_LIMIT_WINDOW):
+            raise AccessDenied("rate_limited", "Too many checkout attempts. Try again soon.", 429)

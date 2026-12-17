@@ -20,7 +20,14 @@ class Settings(BaseSettings):
     """JSON array of merchant configs (publishable key, store, allowed origins...)."""
 
     gemini_api_key: SecretStr | None = None
-    """Enables the agent and grounded research. Without it, /v1/chat/stream answers 503."""
+    """Gemini Developer API key (AI Studio). For development; the free tier may use prompts to
+    improve Google's products, so production should use Vertex AI (`gcp_project`)."""
+    gcp_project: str | None = None
+    """Google Cloud project for Gemini on Vertex AI. Takes precedence over the API key; billed to
+    the project, so trial and startup credits apply. Authenticates with Application Default
+    Credentials (the VM's service account, or `gcloud auth application-default login`)."""
+    gcp_location: str = "global"
+    """Vertex AI location for Gemini requests."""
     agent_model: str = "gemini-3.8-flash"
     """Gemini model for the conversational agent: fast catalog triage and replies."""
     research_model: str = "gemini-3.8-flash"
@@ -38,11 +45,23 @@ class Settings(BaseSettings):
     buyer_country: str | None = Field(default=None, pattern=r"^[A-Z]{2}$")
     """UCP buyer context country sent with searches, e.g. GE."""
 
+    widget_dir: Path | None = None
+    """Built widget files (loader.js, widget.[hash].js) to serve at /widget/. Set in the image."""
+
     cors_max_age: int = 600
+    sse_heartbeat_seconds: float = Field(default=15.0, gt=0)
+    """Idle seconds before an SSE keep-alive comment is sent during a chat turn."""
     trusted_proxy_hops: int = Field(default=1, ge=0)
     """Reverse proxies (Nginx) in front of the API; the client IP is read from X-Forwarded-For."""
 
-    @field_validator("gemini_api_key", "ucp_signing_key_pem", "buyer_country", mode="before")
+    @property
+    def gemini_configured(self) -> bool:
+        """True when Gemini can be called, through Vertex AI or an API key."""
+        return bool(self.gcp_project or self.gemini_api_key)
+
+    @field_validator(
+        "gemini_api_key", "gcp_project", "ucp_signing_key_pem", "buyer_country", mode="before"
+    )
     @classmethod
     def _blank_is_unset(cls, value: object) -> object:
         """Treat empty or blank values (e.g. `VAR=` in compose) as not configured."""

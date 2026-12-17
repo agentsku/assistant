@@ -9,17 +9,18 @@ FastAPI, PydanticAI, Redis 8, streamed to the widget over Server-Sent Events.
 ```bash
 uv sync
 cp tenants.example.json tenants.json   # one entry per merchant publishable key
-cp .env.example .env                   # set ASKU_GEMINI_API_KEY
+cp .env.example .env                   # ASKU_GEMINI_API_KEY (dev) or ASKU_GCP_PROJECT (Vertex AI)
 uv run agentsku-assistant              # http://localhost:8000
 ```
 
-Or the full reference stack (API + Redis 8 + Nginx on :8080):
+Or the container stack (the API with the built widget, plus Redis) from the repository root:
 
 ```bash
-ASKU_GEMINI_API_KEY=... docker compose -f ../../deploy/compose.yaml up --build
+docker compose -f deploy/compose.yaml up --build      # http://localhost:8000
 ```
 
-Without a Gemini key the service still starts: health, config, checkout and the agent profile
+Gemini runs on Vertex AI when `ASKU_GCP_PROJECT` is set (Application Default Credentials; credits
+apply), else on the Gemini Developer API with `ASKU_GEMINI_API_KEY`. Without either, the service still starts: health, config, checkout and the agent profile
 work, and `/v1/chat/stream` answers `503`.
 
 ## Checks
@@ -68,8 +69,9 @@ failing tool never breaks the stream; the model gets a short error to explain.
 |---|---|---|
 | `POST /v1/chat/stream` | `X-AgentSKU-Key` + allowed `Origin` | SSE: `status`, `text_delta`, `product_cards`, `size_advice`, `review_summary`, `support_escalation`, `error`, `done` |
 | `POST /v1/checkout` | key + origin | `{storeDomain, productId, variantId, quantity}` → `{url, strategy}` (UCP checkout session, else product page) |
-| `GET /v1/config?key=` | origin | the tenant's `WidgetSettings` (appearance, branding, content) plus name, locale, support link: the widget's only config source |
+| `GET /v1/config?key=` | origin (or Referer origin for same-origin requests) | the tenant's `WidgetSettings` (appearance, branding, content) plus name, locale, support link: the widget's only config source |
 | `GET /v1/health` | none | liveness |
+| `GET /widget/{loader.js,widget.[hash].js}` | none | the embeddable widget (`ASKU_WIDGET_DIR`, set in the image); loader cached 5 min, bundle immutable |
 | `GET /.well-known/ucp` | none | this agent's UCP profile (publishes the signing key when configured) |
 
 Amounts on the wire are integer ISO 4217 minor units, as in UCP.
