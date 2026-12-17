@@ -32,6 +32,15 @@
 	line-height: 1.5;
 }
 
+/* Tailwind v4 resets buttons to the default cursor; the launcher, send, card actions and every
+   other enabled button show the pointer, and a disabled one doesn't. */
+@layer base {
+	button:not(:disabled),
+	[role="button"]:not([aria-disabled="true"]) {
+		cursor: pointer;
+	}
+}
+
 @keyframes asku-rise {
 	from {
 		opacity: 0;
