@@ -1,7 +1,9 @@
 """Composition root: the one place concrete adapters are built and wired into the core."""
 
+from collections.abc import Sequence
 from contextlib import AsyncExitStack
 from dataclasses import dataclass
+from importlib.metadata import entry_points
 
 import httpx2
 from pydantic_ai.models.google import GoogleModel
@@ -20,8 +22,10 @@ from .adapters.support_adapter import HttpSupportAdapter
 from .adapters.tenants import StaticTenantDirectory
 from .adapters.ucp_adapter import UCPCatalogAdapter
 from .checkout import CheckoutService
+from .hooks import Hooks
 from .middleware.access import AccessGuard
 from .orchestrator import ChatService
+from .plugins import ENTRY_POINT_GROUP, Extensions, PluginSetup
 from .ports import TenantDirectory
 from .settings import Settings
 from .tools import Ports, default_registry
@@ -66,6 +70,26 @@ def agent_profile_document(
     }
 
 
+def load_plugins(names: Sequence[str], ext: Extensions) -> None:
+    """Run the `setup` of each named `agentsku.plugins` entry point, in order."""
+    available = {ep.name: ep for ep in entry_points(group=ENTRY_POINT_GROUP)}
+    missing = [name for name in names if name not in available]
+    if missing:
+        raise RuntimeError(
+            f"plugins {missing} are not installed; installed: {sorted(available) or 'none'}"
+        )
+    for name in names:
+        setup: PluginSetup = available[name].load()
+        setup(ext)
+
+
+def extensions(settings: Settings) -> Extensions:
+    """The built-in tools, extended by the configured plugins."""
+    ext = Extensions(tools=default_registry(), hooks=Hooks())
+    load_plugins(settings.plugins, ext)
+    return ext
+
+
 async def build(settings: Settings, stack: AsyncExitStack) -> Container:
     """Build every adapter from `settings`, registering cleanups on `stack`."""
     redis = Redis.from_url(settings.redis_url, decode_responses=True)
@@ -89,6 +113,7 @@ async def build(settings: Settings, stack: AsyncExitStack) -> Container:
         http=http,
         timeout=settings.ucp_timeout_seconds,
     )
+    ext = extensions(settings)
     context = {"address_country": settings.buyer_country} if settings.buyer_country else None
     catalog = UCPCatalogAdapter(ucp, cache, context=context)
 
@@ -108,12 +133,13 @@ async def build(settings: Settings, stack: AsyncExitStack) -> Container:
         model = GoogleModel(settings.agent_model, provider=GoogleProvider(client=client))
         chat = ChatService(
             runtime=PydanticAIRuntime(model, max_requests=settings.agent_max_requests),
-            registry=default_registry(),
+            registry=ext.tools,
             ports=Ports(catalog=catalog, cache=cache, research=research, support=support),
             threads=RedisThreadStore(redis),
+            hooks=ext.hooks,
         )
 
-    tenants = StaticTenantDirectory.from_file(settings.tenants_file)
+    tenants = StaticTenantDirectory.from_directory(settings.agents_path)
     return Container(
         settings=settings,
         tenants=tenants,
@@ -122,6 +148,7 @@ async def build(settings: Settings, stack: AsyncExitStack) -> Container:
         checkout=CheckoutService(
             catalog=catalog,
             strategies=[UCPCheckoutStrategy(ucp), URLRedirectStrategy(catalog)],
+            hooks=ext.hooks,
         ),
         agent_profile=agent_profile_document(profile, signer),
     )

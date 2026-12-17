@@ -293,7 +293,7 @@ def create_app(factory: ContainerFactory) -> FastAPI:
             quantity=body.quantity,
         )
         try:
-            url, strategy = await container(request).checkout.checkout(target)
+            url, strategy = await app_container.checkout.checkout(merchant, target)
         except PortError as exc:
             return JSONResponse(
                 {"code": "checkout_unavailable", "message": "Checkout is unavailable right now."},

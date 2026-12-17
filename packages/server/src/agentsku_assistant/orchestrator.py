@@ -1,26 +1,23 @@
 """The chat use case: one shopper message in, one ordered stream of typed events out.
 
 Tools emit UI events (status, cards, advice) while the agent runtime yields reply text; both feed
-one queue so the widget receives them in the order they happen.
+one queue so the widget receives them in the order they happen. Hooks run before the turn (and
+may answer it themselves), after each tool call, and after the turn once `done` has been sent; a
+client that disconnects before reading `done` skips `after_turn`.
 """
 
 import asyncio
 import logging
 import secrets
 from collections.abc import AsyncIterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .domain import keys
 from .domain.models import MerchantConfig, StoreCapabilities, Thread, Turn
 from .domain.policies import detect_locale
 from .domain.prompts import instructions
-from .middleware.tool_chain import (
-    error_layer,
-    status_layer,
-    telemetry_layer,
-    timeout_layer,
-    wrap,
-)
+from .hooks import Hooks, TurnEnd, TurnStart
+from .middleware.tool_chain import guard_emit, hook_layer, tool_layers, wrap
 from .ports import AgentRuntime, ThreadStore, Usage
 from .schemas import ChatRequest, DoneEvent, ErrorEvent, TextDeltaEvent, WireModel
 from .tools.context import Ports, TurnContext
@@ -37,6 +34,7 @@ class ChatService:
     registry: ToolRegistry
     ports: Ports
     threads: ThreadStore
+    hooks: Hooks = field(default_factory=Hooks)
     max_history_turns: int = 20
 
     async def stream(
@@ -47,33 +45,43 @@ class ChatService:
         locale = detect_locale(request.message, request.locale, merchant.default_locale)
         queue: asyncio.Queue[WireModel | None] = asyncio.Queue()
         usage = Usage()
+        capabilities = await self._capabilities(merchant.store_domain)
+        start = TurnStart(
+            merchant=merchant,
+            thread=thread,
+            message=request.message,
+            locale=locale,
+            capabilities=capabilities,
+        )
+        await self.hooks.before_turn(start)
         ctx = TurnContext(
             merchant=merchant,
-            capabilities=await self._capabilities(merchant.store_domain),
+            capabilities=capabilities,
             thread=thread,
             locale=locale,
             ports=self.ports,
-            emit=queue.put_nowait,
+            emit=guard_emit(queue.put_nowait),
             consent_query=thread.pending_connected_search,
         )
         thread.pending_connected_search = None
-        specs = self.registry.bind(ctx)
+        specs = self.registry.bind(ctx) if start.reply is None else []
         tools = wrap(
             specs,
-            [
-                telemetry_layer(usage),
-                status_layer(ctx.emit),
-                error_layer,
-                timeout_layer,
-            ],
+            tool_layers(ctx.emit, usage, outer=[hook_layer(self.hooks, merchant, thread.id)]),
         )
         reply: list[str] = []
         failed: list[ErrorEvent] = []
 
         async def produce() -> None:
             try:
+                if start.reply is not None:
+                    reply.append(start.reply)
+                    queue.put_nowait(TextDeltaEvent(delta=start.reply))
+                    return
                 async for delta in self.runtime.stream(
-                    instructions=instructions(merchant, locale, frozenset(t.name for t in tools)),
+                    instructions=instructions(
+                        merchant, locale, {t.name: t.instructions for t in tools}, start.context
+                    ),
                     history=thread.window(self.max_history_turns),
                     message=request.message,
                     tools=tools,
@@ -113,6 +121,16 @@ class ChatService:
                     "requests": usage.requests,
                     "toolCalls": usage.tool_calls,
                 },
+            )
+            await self.hooks.after_turn(
+                TurnEnd(
+                    merchant=merchant,
+                    thread_id=thread.id,
+                    message=request.message,
+                    reply="".join(reply),
+                    failed=bool(failed),
+                    usage=usage,
+                )
             )
         finally:
             if not task.done():
