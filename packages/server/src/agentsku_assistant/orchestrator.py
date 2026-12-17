@@ -1,0 +1,135 @@
+"""The chat use case: one shopper message in, one ordered stream of typed events out.
+
+Tools emit UI events (status, cards, advice) while the agent runtime yields reply text; both feed
+one queue so the widget receives them in the order they happen.
+"""
+
+import asyncio
+import logging
+import secrets
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
+
+from .domain import keys
+from .domain.models import MerchantConfig, StoreCapabilities, Thread, Turn
+from .domain.policies import detect_locale
+from .domain.prompts import instructions
+from .middleware.tool_chain import (
+    error_layer,
+    status_layer,
+    telemetry_layer,
+    timeout_layer,
+    wrap,
+)
+from .ports import AgentRuntime, ThreadStore, Usage
+from .schemas import ChatRequest, DoneEvent, ErrorEvent, TextDeltaEvent, WireModel
+from .tools.context import Ports, TurnContext
+from .tools.registry import ToolRegistry
+
+log = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True, slots=True)
+class ChatService:
+    """Runs conversation turns for any tenant."""
+
+    runtime: AgentRuntime
+    registry: ToolRegistry
+    ports: Ports
+    threads: ThreadStore
+    max_history_turns: int = 20
+
+    async def stream(
+        self, merchant: MerchantConfig, request: ChatRequest
+    ) -> AsyncIterator[WireModel]:
+        """Answer `request` for `merchant`, yielding events until `done`."""
+        thread = await self._thread(merchant, request.thread_id)
+        locale = detect_locale(request.message, request.locale, merchant.default_locale)
+        queue: asyncio.Queue[WireModel | None] = asyncio.Queue()
+        usage = Usage()
+        ctx = TurnContext(
+            merchant=merchant,
+            capabilities=await self._capabilities(merchant.store_domain),
+            thread=thread,
+            locale=locale,
+            ports=self.ports,
+            emit=queue.put_nowait,
+            consent_query=thread.pending_connected_search,
+        )
+        thread.pending_connected_search = None
+        specs = self.registry.bind(ctx)
+        tools = wrap(
+            specs,
+            [
+                telemetry_layer(usage),
+                status_layer(ctx.emit),
+                error_layer,
+                timeout_layer,
+            ],
+        )
+        reply: list[str] = []
+        failed: list[ErrorEvent] = []
+
+        async def produce() -> None:
+            try:
+                async for delta in self.runtime.stream(
+                    instructions=instructions(merchant, locale, frozenset(t.name for t in tools)),
+                    history=thread.window(self.max_history_turns),
+                    message=request.message,
+                    tools=tools,
+                    usage=usage,
+                ):
+                    reply.append(delta)
+                    queue.put_nowait(TextDeltaEvent(delta=delta))
+            except Exception:
+                log.exception("agent run failed for tenant %s", merchant.publishable_key)
+                failed.append(
+                    ErrorEvent(
+                        code="agent_failed",
+                        message="The assistant couldn't answer just now.",
+                        retryable=True,
+                    )
+                )
+            finally:
+                queue.put_nowait(None)
+
+        task = asyncio.create_task(produce())
+        try:
+            while (item := await queue.get()) is not None:
+                yield item
+            await task
+            if failed:
+                yield failed[0]
+            else:
+                thread.turns.append(Turn(role="user", content=request.message))
+                thread.turns.append(Turn(role="assistant", content="".join(reply)))
+            thread.turns = thread.window(self.max_history_turns)
+            await self.threads.save(thread, keys.THREAD_TTL)
+            yield DoneEvent(
+                thread_id=thread.id,
+                usage={
+                    "inputTokens": usage.input_tokens,
+                    "outputTokens": usage.output_tokens,
+                    "requests": usage.requests,
+                    "toolCalls": usage.tool_calls,
+                },
+            )
+        finally:
+            if not task.done():
+                task.cancel()
+
+    async def _thread(self, merchant: MerchantConfig, thread_id: str | None) -> Thread:
+        """The tenant's thread `thread_id`, or a fresh one when absent, expired or foreign."""
+        if thread_id:
+            found = await self.threads.load(merchant.publishable_key, thread_id)
+            if found is not None and found.tenant == merchant.publishable_key:
+                return found
+        return Thread(id=thread_id or secrets.token_urlsafe(16), tenant=merchant.publishable_key)
+
+    async def _capabilities(self, store: str) -> StoreCapabilities:
+        """The store's capabilities; none when discovery fails, so support still works."""
+        try:
+            return await self.ports.catalog.capabilities(store)
+        except Exception:
+            log.exception("UCP discovery failed for %s", store)
+            return StoreCapabilities()
