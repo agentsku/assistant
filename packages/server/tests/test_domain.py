@@ -226,3 +226,49 @@ def test_product_extensions_must_be_json() -> None:
     assert product(extensions={"fit": {"verdict": "runs_small"}}).extensions["fit"]
     with pytest.raises(ValidationError):
         product(extensions={"when": object()})  # ty: ignore[invalid-argument-type]
+
+
+def test_store_metadata_keeps_namespaced_data_within_the_result_rules() -> None:
+    from agentsku_assistant.domain.policies import store_metadata
+
+    raw = {
+        "com.scoutelle.deal": {
+            "customs_risk": "safe",
+            "item_and_air_gel": {"min": 260.5, "max": 280},
+            "labels": [{"code": "runs_small", "confidence": 78}, {"source": "https://x.test/r"}],
+            "source_url": "https://evil.test",
+            "note": "see ftp://files.test",
+            "fee_minor": 12.5,
+            "total_minor": 1200,
+            "bad": float("nan"),
+        },
+        "internal_cost": 12,
+        "com.example.empty": {"link": "https://x.test"},
+        7: "not a key",
+    }
+    assert store_metadata(raw) == {
+        "com.scoutelle.deal": {
+            "customs_risk": "safe",
+            "item_and_air_gel": {"min": 260.5, "max": 280},
+            "labels": [{"code": "runs_small", "confidence": 78}],
+            "total_minor": 1200,
+        }
+    }
+    assert store_metadata(None) == {}
+    assert store_metadata(["com.example.x"]) == {}
+
+
+def test_store_metadata_is_bounded() -> None:
+    import json
+
+    from agentsku_assistant.domain.policies import STORE_METADATA_MAX_CHARS, store_metadata
+
+    raw = {f"com.example.k{i}": "x" * 400 for i in range(30)}
+    out = store_metadata(raw)
+    assert 0 < len(out) < 30
+    assert len(json.dumps(out, separators=(",", ":"))) <= STORE_METADATA_MAX_CHARS
+    deep: dict = {"v": 1}
+    for _ in range(10):
+        deep = {"d": deep}
+    assert store_metadata({"com.example.deep": deep}) == {}
+    assert len(store_metadata({"com.example.s": "y" * 900})["com.example.s"]) == 500

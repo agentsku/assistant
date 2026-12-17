@@ -123,3 +123,25 @@ async def test_unreadable_cached_capabilities_are_rediscovered() -> None:
         caps = await adapter.capabilities(HOST)
         assert caps.supports(Capability.CATALOG)
         assert "versions" in cache.data["asku:ucp:profile:shop.example"]
+
+
+def test_item_metadata_and_brand_reach_the_product() -> None:
+    from ucp.protocol.models import CatalogItem
+
+    from agentsku_assistant.adapters.ucp_adapter import to_product
+
+    item = CatalogItem.model_validate(
+        {
+            "merchant_host": HOST,
+            "item_id": "p1",
+            "title": "Air Max 90",
+            "brand": "Nike",
+            "url": f"https://{HOST}/product/p1",
+            "variants": [{"sku_id": "s1", "price": {"amount_minor": 8000, "currency": "USD"}}],
+            "metadata": {"com.example.deal": {"customs_risk": "safe"}, "secret": 1},
+        }
+    )
+    product = to_product(item, HOST)
+    assert product is not None
+    assert product.brand == "Nike"
+    assert product.extensions == {"com.example.deal": {"customs_risk": "safe"}}

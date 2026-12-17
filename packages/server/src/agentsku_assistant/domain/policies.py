@@ -1,17 +1,29 @@
-"""Domain policies: URL safety, anti-hallucination, permission gating, locale and retrieval.
+"""Domain policies: URL safety, anti-hallucination, permission gating, locale, retrieval and
+store metadata.
 
 These are pure functions over domain models so every rule is unit-testable without I/O.
 """
 
 import re
 from collections.abc import Iterable, Sequence
+from typing import Any
 from urllib.parse import urlsplit
+
+from pydantic import TypeAdapter
 
 from .models import GroundedSnippet, PolicyDocument, ReviewSummary, Source
 
 _GEORGIAN = re.compile(r"[\u10a0-\u10ff\u1c90-\u1cbf\u2d00-\u2d2f]")
 _DIGITS = re.compile(r"\d[\d,.]*\d|\d")
 _WORD = re.compile(r"\w{3,}", re.UNICODE)
+_URL_SCHEME = re.compile(r"\b[a-z][a-z0-9+.-]*://", re.IGNORECASE)
+_NAMESPACED = re.compile(r"^[a-z0-9-]+(\.[a-z0-9_-]+)+$")
+
+STORE_METADATA_MAX_CHARS = 4_000
+"""The most JSON (in UTF-8 bytes, so at least as many characters) one product's store metadata
+may take in a tool result."""
+_METADATA_MAX_DEPTH = 6
+_JSON: TypeAdapter[Any] = TypeAdapter(Any)
 
 
 def safe_https_url(url: object) -> str | None:
@@ -118,3 +130,55 @@ def rank_policy_passages(
                 break
     scored.sort(key=lambda item: (item[0], item[1]), reverse=True)
     return [passage for _, _, passage in scored[:limit]]
+
+
+def store_metadata(raw: object) -> dict[str, Any]:
+    """The part of a store's product metadata the model may read.
+
+    Stores put data UCP doesn't model (customs estimates, landed cost, fit research) under
+    reverse-domain keys such as "com.example.deal"; only those keys are kept, so a store's other
+    internals stay out of the prompt. Values pass the tool-result rules: strings holding a URL
+    are dropped (links go to the shopper in cards, never to the model), a `*_minor` amount must
+    be an integer, and nesting is bounded. Keys are kept in order while the JSON stays within
+    STORE_METADATA_MAX_CHARS; one that would exceed it is dropped whole.
+    """
+    if not isinstance(raw, dict):
+        return {}
+    out: dict[str, Any] = {}
+    size = 2
+    for key, value in raw.items():
+        if not isinstance(key, str) or not _NAMESPACED.match(key):
+            continue
+        clean = _clean_metadata(value, key, 0)
+        if clean is None:
+            continue
+        entry = len(_JSON.dump_json({key: clean})) + 1
+        if size + entry > STORE_METADATA_MAX_CHARS:
+            continue
+        out[key] = clean
+        size += entry
+    return out
+
+
+def _clean_metadata(value: object, key: str, depth: int) -> Any:
+    """`value` within the tool-result rules, or None to drop it."""
+    if key.endswith("_minor"):
+        return value if type(value) is int else None
+    match value:
+        case bool() | int() | None:
+            return value
+        case float():
+            return value if value == value and abs(value) != float("inf") else None
+        case str():
+            return None if _URL_SCHEME.search(value) else value[:500]
+        case dict() if depth < _METADATA_MAX_DEPTH:
+            items = {
+                k: c
+                for k, v in value.items()
+                if isinstance(k, str) and (c := _clean_metadata(v, k, depth + 1)) is not None
+            }
+            return items or None
+        case list() if depth < _METADATA_MAX_DEPTH:
+            kept = [c for v in value[:50] if (c := _clean_metadata(v, "", depth + 1)) is not None]
+            return kept or None
+    return None
