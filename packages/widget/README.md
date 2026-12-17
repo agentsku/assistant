@@ -6,7 +6,7 @@ storefront, embedded with one line and configured entirely from the AgentSKU das
 ## Embed
 
 ```html
-<script src="https://scoutelle.com/assistant/widget/loader.js" data-key="pk_live_scoutelle" async></script>
+<script src="https://shop.example/assistant/widget/loader.js" data-key="pk_live_..." async></script>
 ```
 
 That's all a merchant adds. The API serves the widget files, so the loader finds the API from its
@@ -46,11 +46,27 @@ AgentSKU.on("add_to_cart", ({ variant }, event) => {
   event.preventDefault();
   cart.add(variant.variantId, variant.quantity);
 });
+// Buttons on generic cards from server plugins, e.g. { kind: "host", name: "book_fitting" }.
+AgentSKU.on("card_action", ({ card, action }, event) => {
+  if (action.name === "book_fitting") {
+    event.preventDefault();
+    booking.open(card.id);
+  }
+});
 ```
 
-Events: `open`, `close`, `message_sent`, `product_click`, `add_to_cart`. They also bubble from
-`<agentsku-assistant>` as cancelable `asku:*` DOM events. Without a handler, "View" opens the
-store's canonical product URL and "Add to cart" asks the API for the best checkout handoff.
+Events: `open`, `close`, `message_sent`, `product_click`, `add_to_cart`, `card_action`. They also
+bubble from `<agentsku-assistant>` as cancelable `asku:*` DOM events. Without a handler, "View"
+opens the store's canonical product URL, "Add to cart" asks the API for the best checkout handoff,
+and a card action follows its link (`link`) or sends its text as the shopper's message
+(`message`); `host` actions do nothing unless the host handles them.
+
+### Generic cards
+
+The server's `card` event (title, subtitle, image, badges, label/value fields, body, up to three
+actions, sources) lets any server tool, including plugins, show structured results without a
+widget release. Its text goes through `RichText` and its URLs through `safeUrl`, like every other
+card.
 
 ## Develop
 
@@ -76,6 +92,6 @@ src/
 ├── shadow.ts          Tailwind v4 @property → :host adaptation, adoptedStyleSheets
 ├── api/               HTTP transport and incremental SSE parser
 ├── state/             chat reducer and sessionStorage persistence
-├── cards/             card registry + product, size, review, support cards
+├── cards/             card registry + product, size, review, support and generic cards
 └── components/        Panel (modal / bottom sheet), Thread, Composer, RichText...
 ```

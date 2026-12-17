@@ -9,10 +9,21 @@
 - Concrete adapters are wired only in `container.py`.
 - Store-agnostic: never build store URLs or branch on a merchant. Products are addressed by opaque
   UCP ids and the canonical `url` the store returns; every outbound link passes `safe_https_url`.
-- New tools are plugins (`applies(ctx)` / `bind(ctx)`) registered in `tools.default_registry()`;
-  UI events go through `ctx.emit`, the return value is for the model only (no URLs in it).
+- No merchant code or merchant config in this repository: a merchant is an agent YAML file in
+  its own deployment plus, if needed, a plugin package. Agent settings live in
+  `MerchantConfig` (`domain/models.py`, `extra="forbid"`); add a setting there first.
+- New tools subclass `tools.Tool`, declare `requires` (UCP capability names from
+  `domain.models.Capability` or the store's profile, and/or `Ports` fields), keep per-turn
+  conditions in `applies(ctx)`, and carry their own prompt rule in `ToolSpec.instructions`.
+  Built-ins go in `tools.default_registry()`; others come from `agentsku.plugins` entry points.
+  Overrides need `register(..., replace=True)`. UI events go through `ctx.emit`, the return value
+  is for the model only (no URLs in it). Prefer the generic `CardEvent` over a new card type.
+- Every built-in tool must pass `testing.assert_tool_contract` (`tests/test_contract.py`).
+- Cross-cutting behavior (analytics, CRM, per-turn context) is a `hooks.Hook`, not orchestrator
+  code.
 - Hard guarantees live in code, not prompts: grounded review counts (`enforce_grounding`), the
-  connected-store permission gate, Origin allowlists, URL sanitization.
+  connected-store permission gate, Origin allowlists, URL sanitization (https-only URL fields in
+  `schemas.py`), and the tool chain (event guard, result checks, timeouts) that wraps every tool.
 - New checkout paths (AP2) are `CheckoutStrategy` implementations added ahead of the others in
   `container.py`.
 - Money is integer ISO 4217 minor units end to end, as in UCP.
@@ -27,8 +38,9 @@
   uv run ruff check . && uv run ruff format --check . && uv run ty check && uv run deptry src && uv run pytest
   ```
 
-- Tests use in-memory fakes (`tests/fakes.py`), a real `MerchantApp` in-process for UCP, a
-  `FunctionModel` for PydanticAI, and fakeredis. No network.
+- Tests use the in-memory fakes in `agentsku_assistant.testing` (shipped, so plugins use them
+  too), a real `MerchantApp` in-process for UCP, a `FunctionModel` for PydanticAI, and fakeredis.
+  No network. Behavior changes get a conversation eval in `packages/server/evals/`.
 
 ## Widget (`packages/widget`)
 
@@ -44,8 +56,10 @@
 - Budgets are enforced by `pnpm build`: `loader.js` ≤ 5 KB gz (no React imports), widget ≤ 100 KB gz.
 - Never render merchant or model text as HTML; `RichText` builds React elements, every URL passes
   `safeUrl` (https only).
-- New card types: add the event to `protocol.ts`, a renderer in `cards/`, and register it in
-  `cards/registry.ts`; the SSE parser needs no change.
+- Prefer the generic `card` event for new tool output. A new built-in card type needs the event in
+  `ServerEvent` and `CARD_TYPES` (`protocol.ts`), which the SSE parser and reducer read, and a
+  renderer in `cards/registry.ts` (a type error until added); `tests/test_wire_contract.py` checks
+  `CARD_TYPES` against the server's events.
 - Styles go through Tailwind classes using the `--asku-*` tokens in `widget.css`; nothing may style
   the host page.
 - Run `pnpm verify` (biome, tsc, vitest) before finishing.
