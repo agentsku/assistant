@@ -104,6 +104,6 @@ src/
 ├── shadow.ts          Tailwind v4 @property → :host adaptation, adoptedStyleSheets
 ├── api/               HTTP transport and incremental SSE parser
 ├── state/             chat reducer and sessionStorage persistence
-├── cards/             card registry + product, size, review, support and generic cards
+├── cards/             Card parts (Card.Root, Card.Media...), the registry, and one card per event
 └── components/        Panel (modal / bottom sheet), Thread, Composer, RichText...
 ```

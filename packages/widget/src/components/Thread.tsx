@@ -1,11 +1,19 @@
-import { useEffect, useRef } from "react";
-import { CardView } from "../cards/CardView";
+import { type ComponentType, useEffect, useRef } from "react";
 import { useWidget } from "../context";
-import type { ChatState, Message } from "../state/chat";
+import type { CardEvent } from "../protocol";
+import type { Message as ChatMessage, ChatState } from "../state/chat";
+import { ActivityStatus } from "./ActivityStatus";
 import { RichText } from "./RichText";
-import { StatusPill } from "./StatusPill";
 
-function MessageView({ message, onRetry }: { message: Message; onRetry: () => void }) {
+/** A card in a message, drawn by the renderer registered for its type; unknown types draw nothing. */
+function MessageCard({ card }: { card: CardEvent }) {
+	const { renderers } = useWidget();
+	const Renderer = renderers[card.type] as ComponentType<{ card: CardEvent }> | undefined;
+	return Renderer ? <Renderer card={card} /> : null;
+}
+
+/** One message: the shopper's text, or the assistant's text and cards with any error. */
+function Message({ message, onRetry }: { message: ChatMessage; onRetry: () => void }) {
 	const { t } = useWidget();
 	if (message.role === "user") {
 		const text = message.parts[0]?.kind === "text" ? message.parts[0].text : "";
@@ -27,7 +35,7 @@ function MessageView({ message, onRetry }: { message: Message; onRetry: () => vo
 					<RichText key={i} text={part.text} />
 				) : (
 					// biome-ignore lint/suspicious/noArrayIndexKey: parts are append-only
-					<CardView key={i} card={part.card} />
+					<MessageCard key={i} card={part.card} />
 				),
 			)}
 			{message.error && (
@@ -44,6 +52,7 @@ function MessageView({ message, onRetry }: { message: Message; onRetry: () => vo
 	);
 }
 
+/** The conversation: the greeting and starter prompts, then the messages and what is happening. */
 export function Thread({
 	state,
 	onSend,
@@ -98,13 +107,13 @@ export function Thread({
 			) : (
 				<div className="space-y-4">
 					{state.messages.map((m) => (
-						<MessageView key={m.id} message={m} onRetry={onRetry} />
+						<Message key={m.id} message={m} onRetry={onRetry} />
 					))}
 				</div>
 			)}
 			{(state.status || waiting) && (
 				<div className="mt-3">
-					<StatusPill label={state.status ?? t.thinking} />
+					<ActivityStatus label={state.status ?? t.thinking} />
 				</div>
 			)}
 		</div>
