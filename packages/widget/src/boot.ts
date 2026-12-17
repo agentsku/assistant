@@ -5,8 +5,9 @@ import type { PublicConfig } from "./protocol";
 export type Method = "open" | "close" | "toggle" | "send" | "reset";
 
 /**
- * A host listener. `event.preventDefault()` on product_click or add_to_cart tells the widget the
- * host handled it (SPA routing, its own cart), so the default navigation or checkout is skipped.
+ * A host listener. `event.preventDefault()` on product_click, add_to_cart or card_action tells the
+ * widget the host handled it (SPA routing, its own cart, a booking flow), so the default
+ * navigation, checkout or card action is skipped.
  */
 export type Listener = (detail: unknown, event: { preventDefault(): void }) => void;
 
@@ -17,7 +18,10 @@ export interface AgentSKUApi {
 	toggle(): void;
 	send(text: string): void;
 	reset(): void;
-	/** Subscribe to open, close, message_sent, product_click or add_to_cart; returns unsubscribe. */
+	/**
+	 * Subscribe to open, close, message_sent, product_click, add_to_cart or card_action; returns
+	 * unsubscribe.
+	 */
 	on(event: string, listener: Listener): () => void;
 	/** Loader internals the widget bundle takes over. */
 	_q: [Method, unknown[]][];

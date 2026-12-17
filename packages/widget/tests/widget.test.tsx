@@ -144,6 +144,89 @@ describe("Widget", () => {
 		expect(support.getAttribute("rel")).toContain("noopener");
 	});
 
+	it("renders generic cards and runs their actions through the host", async () => {
+		const generic = {
+			type: "card" as const,
+			id: "slot-1",
+			title: "In-store fitting",
+			subtitle: "Tbilisi Mall",
+			body: "Bring your **running** shoes.",
+			imageUrl: "javascript:alert(1)",
+			badges: ["Free"],
+			fields: [{ label: "Next slot", value: "Saturday 11:00" }],
+			actions: [
+				{
+					kind: "link" as const,
+					label: "Map",
+					url: "https://maps.example/x",
+					message: null,
+					name: null,
+				},
+				{
+					kind: "link" as const,
+					label: "Evil",
+					url: "javascript:alert(1)",
+					message: null,
+					name: null,
+				},
+				{
+					kind: "message" as const,
+					label: "Other times",
+					url: null,
+					message: "Any later slots?",
+					name: null,
+				},
+				{ kind: "host" as const, label: "Book", url: null, message: null, name: "book_fitting" },
+			],
+			sources: [],
+		};
+		const transport = new FakeTransport([generic, { type: "done", threadId: "t", usage: {} }]);
+		const { emit } = setup(transport, {}, ["card_action"]);
+		fireEvent.change(screen.getByRole("textbox"), { target: { value: "fitting?" } });
+		fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" });
+		expect(await screen.findByText("In-store fitting")).toBeTruthy();
+		expect(screen.getByText("Saturday 11:00")).toBeTruthy();
+		expect(screen.getByText("running").tagName).toBe("STRONG");
+		expect(document.querySelector("img")).toBeNull();
+		expect(screen.queryByRole("link", { name: /Evil/ })).toBeNull();
+		const map = screen.getByRole("link", { name: /Map/ });
+		expect(map.getAttribute("href")).toBe("https://maps.example/x");
+		expect(fireEvent.click(map)).toBe(false);
+
+		fireEvent.click(screen.getByRole("button", { name: "Book" }));
+		expect(emit).toHaveBeenCalledWith("card_action", {
+			card: generic,
+			action: expect.objectContaining({ name: "book_fitting" }),
+		});
+		fireEvent.click(screen.getByRole("button", { name: "Other times" }));
+		expect(transport.inputs).toHaveLength(1);
+	});
+
+	it("sends a generic card's message action when the host doesn't handle it", async () => {
+		const transport = new FakeTransport([
+			{
+				type: "card",
+				id: null,
+				title: "More options",
+				subtitle: "",
+				body: "",
+				imageUrl: null,
+				badges: [],
+				fields: [],
+				actions: [
+					{ kind: "message", label: "Show more", url: null, message: "Show me more", name: null },
+				],
+				sources: [],
+			},
+			{ type: "done", threadId: "t", usage: {} },
+		]);
+		setup(transport);
+		fireEvent.change(screen.getByRole("textbox"), { target: { value: "options" } });
+		fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" });
+		fireEvent.click(await screen.findByRole("button", { name: "Show more" }));
+		await waitFor(() => expect(transport.inputs.at(-1)?.message).toBe("Show me more"));
+	});
+
 	it("shows a retryable error and retries the last message", async () => {
 		const transport = new FakeTransport();
 		transport.fail = new Error("network");

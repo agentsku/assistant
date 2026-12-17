@@ -1,6 +1,6 @@
 import { ExternalIcon } from "../components/icons";
 import { safeUrl } from "../config";
-import type { CardOf } from "./registry";
+import type { CardOf } from "../protocol";
 
 /** The merchant's human-support call to action. */
 export function SupportCard({ card }: { card: CardOf<"support_escalation"> }) {

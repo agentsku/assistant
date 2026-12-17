@@ -17,7 +17,7 @@ import { useMediaQuery } from "./components/useMediaQuery";
 import type { WidgetConfig } from "./config";
 import { type CardActions, WidgetContext } from "./context";
 import { strings, uiLanguage } from "./i18n";
-import type { ProductCard, VariantRef } from "./protocol";
+import type { CardAction, CardOf, ProductCard, VariantRef } from "./protocol";
 import { useChat } from "./state/useChat";
 
 /** Events the widget reports to its host (as `asku:*` DOM CustomEvents and `AgentSKU.on`). */
@@ -27,6 +27,7 @@ export interface HostEvents {
 	message_sent: { text: string };
 	product_click: { product: ProductCard };
 	add_to_cart: { variant: VariantRef; product: ProductCard };
+	card_action: { card: CardOf<"card">; action: CardAction };
 }
 
 /** Report an event to the host; returns false when a host listener called preventDefault(). */
@@ -140,8 +141,13 @@ export function Widget({
 					if (product.url) navigate(product.url);
 				}
 			},
+			runAction(card, action) {
+				if (!emit("card_action", { card, action })) return false;
+				if (action.kind === "message" && action.message) send(action.message);
+				return true;
+			},
 		}),
-		[emit, navigate, transport],
+		[emit, navigate, transport, send],
 	);
 
 	const context = useMemo(

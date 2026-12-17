@@ -1,4 +1,4 @@
-import type { CardEvent, ServerEvent } from "../protocol";
+import { type CardEvent, isCardEvent, type ServerEvent } from "../protocol";
 
 export type Part = { kind: "text"; text: string } | { kind: "card"; card: CardEvent };
 
@@ -24,13 +24,6 @@ export type ChatAction =
 	| { type: "reset" };
 
 export const EMPTY: ChatState = { messages: [], status: null, running: false, threadId: null };
-
-const CARD_TYPES = new Set([
-	"product_cards",
-	"size_advice",
-	"review_summary",
-	"support_escalation",
-]);
 
 function updateLast(state: ChatState, update: (message: Message) => Message): ChatState {
 	const last = state.messages.at(-1);
@@ -104,10 +97,10 @@ function applyEvent(state: ChatState, event: ServerEvent): ChatState {
 		case "done":
 			return { ...state, threadId: event.threadId };
 		default:
-			if (!CARD_TYPES.has(event.type)) return state;
+			if (!isCardEvent(event)) return state;
 			return updateLast(state, (m) => ({
 				...m,
-				parts: [...m.parts, { kind: "card", card: event as CardEvent }],
+				parts: [...m.parts, { kind: "card", card: event }],
 			}));
 	}
 }

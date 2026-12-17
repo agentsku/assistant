@@ -7,7 +7,7 @@ import { createStub, METHODS, type Method } from "./boot";
 import { embedOptions } from "./config";
 import { AgentSKUElement, defineElement, TAG } from "./element";
 
-const EVENTS = ["open", "close", "message_sent", "product_click", "add_to_cart"];
+const EVENTS = ["open", "close", "message_sent", "product_click", "add_to_cart", "card_action"];
 
 export async function start(): Promise<AgentSKUElement | null> {
 	defineElement();
