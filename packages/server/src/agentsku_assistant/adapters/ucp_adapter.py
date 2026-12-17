@@ -18,7 +18,7 @@ from ucp.protocol.models import Variant as UCPVariant
 
 from ..domain import keys
 from ..domain.models import CatalogQuery, Product, ProductVariant, StoreCapabilities
-from ..domain.policies import safe_https_url, same_site
+from ..domain.policies import safe_https_url, same_site, store_metadata
 from ..ports import CachePort, PortError
 
 _tracer = trace.get_tracer(__name__)
@@ -56,7 +56,8 @@ def to_variant(raw: UCPVariant) -> ProductVariant:
 
 def to_product(item: CatalogItem, store: str) -> Product | None:
     """The domain product for a UCP catalog item, or None for gift cards and items without
-    variants. A URL off the store's own site is dropped rather than shown to the shopper.
+    variants. A URL off the store's own site is dropped rather than shown to the shopper. The
+    item's metadata becomes the product's extensions, within the store metadata policy.
     """
     if item.gift_card or not item.variants or not item.title:
         return None
@@ -73,6 +74,7 @@ def to_product(item: CatalogItem, store: str) -> Product | None:
         url=url,
         image_url=safe_https_url(image),
         variants=tuple(to_variant(v) for v in item.variants),
+        extensions=store_metadata(item.metadata),
     )
 
 
