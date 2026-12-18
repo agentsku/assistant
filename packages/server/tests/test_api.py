@@ -13,7 +13,7 @@ from pydantic import SecretStr
 
 from agentsku_assistant.adapters.tenants import StaticTenantDirectory
 from agentsku_assistant.api import create_app
-from agentsku_assistant.api.app import with_heartbeat
+from agentsku_assistant.api.sse import with_heartbeat
 from agentsku_assistant.checkout import CheckoutService
 from agentsku_assistant.container import Container, Probe
 from agentsku_assistant.middleware.access import AccessGuard
@@ -343,7 +343,7 @@ async def test_chat_stream_sends_keepalive_comments(client: httpx2.AsyncClient) 
 def test_widget_files_are_served_with_their_cache_policy(tmp_path: Path) -> None:
     import gzip
 
-    from agentsku_assistant.api.app import widget_response
+    from agentsku_assistant.api.widget import widget_response
 
     (tmp_path / "loader.js").write_text("loader()")
     (tmp_path / "widget.AbC123.js").write_text("widget()")

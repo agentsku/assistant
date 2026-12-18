@@ -29,13 +29,13 @@ OUTER = {"adapters", "api", "container", "settings", "__main__"}
 CORE = [
     "domain",
     "ports.py",
-    "schemas.py",
+    "schemas",
     "tools",
     "middleware",
     "hooks.py",
     "plugins.py",
     "testing",
-    "orchestrator.py",
+    "orchestrator",
     "checkout.py",
 ]
 
