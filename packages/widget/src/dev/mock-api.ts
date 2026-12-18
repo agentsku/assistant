@@ -1,5 +1,6 @@
 /**
- * A fetch shim that emulates the AgentSKU API for the playground: /v1/config, /v1/checkout and a
+ * A fetch shim that emulates the AgentSKU API for the playground: /v1/config, /v1/checkout,
+ * /v1/feedback and a
  * streamed /v1/chat/stream, so the real HttpTransport and SSE parser run end to end.
  */
 import type { ProductCard, ServerEvent } from "../protocol";
@@ -150,6 +151,7 @@ export function installMockApi(): void {
 				strategy: "ucp_checkout",
 			});
 		}
+		if (url.pathname === "/v1/feedback") return new Response(null, { status: 204 });
 		if (url.pathname === "/v1/chat/stream") {
 			const { message } = JSON.parse(String(init?.body ?? "{}")) as { message: string };
 			const events = [

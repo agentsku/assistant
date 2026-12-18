@@ -54,6 +54,11 @@ export class FakeTransport implements AssistantTransport {
 	}
 
 	threads: (string | null | undefined)[] = [];
+	ratings: [string, string, string][] = [];
+
+	async feedback(threadId: string, turnId: string, rating: "up" | "down") {
+		this.ratings.push([threadId, turnId, rating]);
+	}
 
 	async checkout(variant: VariantRef, threadId?: string | null) {
 		this.threads.push(threadId);

@@ -327,6 +327,31 @@ async def test_store_questions_continue_one_conversation() -> None:
     assert [conversation for *_, conversation in ask.asked] == [None, "conv-1"]
 
 
+async def test_done_names_the_turn_and_suggests_what_to_ask_next() -> None:
+    catalog = FakeCatalog(
+        {"shop.example": [product(f"p{i}", title=f"Runner {i}") for i in range(3)]}, page_size=2
+    )
+    runtime = ScriptedRuntime(script=[("search_catalog", {"query": "runner"})])
+    events = await run(service(runtime, catalog, research=FakeResearch()), "runners")
+    done = events[-1]
+    assert done.turn_id
+    assert done.suggestions == ["fit", "reviews"]
+
+    threads = MemoryThreads()
+    first = await run(service(runtime_for_search(), catalog, threads=threads), "runners")
+    again = await run(
+        service(ScriptedRuntime(), catalog, threads=threads), "hm", first[-1].thread_id
+    )
+    assert again[-1].suggestions == ["show_more"]
+
+    failing = await run(service(ScriptedRuntime(fail=True)), "hi")
+    assert failing[-1].suggestions == ["human"]
+
+
+def runtime_for_search() -> ScriptedRuntime:
+    return ScriptedRuntime(script=[("search_catalog", {"query": "runner"})])
+
+
 async def test_connected_search_declined() -> None:
     threads = MemoryThreads()
     catalog = FakeCatalog({"shop.example": []})

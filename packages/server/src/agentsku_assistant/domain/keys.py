@@ -53,6 +53,15 @@ def basket(kind: str, tenant: str, thread_id: str, store: str) -> str:
     return f"{PREFIX}:basket:{kind}:{tenant}:{thread_id}:{_part(store)}"
 
 
+FEEDBACK_TTL = timedelta(days=90)
+"""How long ratings of replies are kept."""
+
+
+def feedback(tenant: str) -> str:
+    """A tenant's reply ratings: a hash from "thread:turn" to the rating as JSON."""
+    return f"{PREFIX}:feedback:{tenant}"
+
+
 def rate_limit(publishable_key: str, client: str, scope: str = "chat") -> str:
     """The sliding window for one publishable key, client IP and endpoint scope."""
     return f"{PREFIX}:ratelimit:{scope}:{publishable_key}:{client}"

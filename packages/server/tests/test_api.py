@@ -9,6 +9,7 @@ from typing import ClassVar
 
 import httpx2
 import pytest
+from pydantic import SecretStr
 
 from agentsku_assistant.adapters.tenants import StaticTenantDirectory
 from agentsku_assistant.api import create_app
@@ -23,6 +24,7 @@ from agentsku_assistant.testing import (
     CountingLimiter,
     FakeCatalog,
     MemoryCache,
+    MemoryFeedback,
     MemoryThreads,
     ScriptedRuntime,
     merchant,
@@ -66,6 +68,8 @@ def build_container(
     slow_runtime: bool = False,
     limiter_down: bool = False,
     probes: dict[str, Probe] | None = None,
+    admin_token: str | None = None,
+    feedback: MemoryFeedback | None = None,
 ) -> Container:
     catalog = FakeCatalog({"shop.example": [product()]})
     tenants = StaticTenantDirectory(
@@ -88,7 +92,11 @@ def build_container(
         threads=MemoryThreads(),
     )
     return Container(
-        settings=Settings(trusted_proxy_hops=1, sse_heartbeat_seconds=0.01),
+        settings=Settings(
+            trusted_proxy_hops=1,
+            sse_heartbeat_seconds=0.01,
+            admin_token=SecretStr(admin_token) if admin_token else None,
+        ),
         tenants=tenants,
         guard=AccessGuard(
             tenants=tenants,
@@ -97,6 +105,7 @@ def build_container(
         ),
         chat=service if chat else None,
         checkout=CheckoutService(catalog=catalog, strategies=[LinkStrategy(fail_checkout)]),
+        feedback=feedback if feedback is not None else MemoryFeedback(),
         agent_profile={"ucp": {"version": "2026-08-25"}, "keys": []},
         probes=probes if probes is not None else {"redis": up},
     )
@@ -423,3 +432,48 @@ async def test_chat_fails_closed_when_the_rate_limiter_is_down(client: httpx2.As
     )
     assert response.status_code == 503
     assert response.json()["code"] == "unavailable"
+
+
+SHARED_FEEDBACK = MemoryFeedback()
+
+
+@pytest.mark.parametrize(
+    "client", [{"admin_token": "admin-secret", "feedback": SHARED_FEEDBACK}], indirect=True
+)
+async def test_reply_feedback_is_kept_and_readable_with_the_admin_token(
+    client: httpx2.AsyncClient,
+) -> None:
+    body = {"threadId": "thread-0001", "turnId": "turn-00001", "rating": "down"}
+    headers = KEY | {"Origin": ORIGIN}
+    assert (await client.post("/v1/feedback", json=body, headers=headers)).status_code == 204
+    changed = body | {"rating": "up"}
+    assert (await client.post("/v1/feedback", json=changed, headers=headers)).status_code == 204
+    bad = body | {"rating": "meh"}
+    assert (await client.post("/v1/feedback", json=bad, headers=headers)).status_code == 422
+    foreign = await client.post(
+        "/v1/feedback", json=body, headers=KEY | {"Origin": "https://evil.example"}
+    )
+    assert foreign.status_code == 403
+
+    summary = await client.get("/internal/v1/feedback", params={"key": "pk_test_shop"})
+    assert summary.status_code == 401
+    summary = await client.get(
+        "/internal/v1/feedback",
+        params={"key": "pk_test_shop"},
+        headers={"Authorization": "Bearer admin-secret"},
+    )
+    assert summary.status_code == 200
+    data = summary.json()
+    assert (data["up"], data["down"]) == (1, 0)
+    assert data["recent"][0]["turn_id"] == "turn-00001"
+
+
+async def test_the_feedback_summary_is_off_without_an_admin_token(
+    client: httpx2.AsyncClient,
+) -> None:
+    response = await client.get(
+        "/internal/v1/feedback",
+        params={"key": "pk_test_shop"},
+        headers={"Authorization": "Bearer anything"},
+    )
+    assert response.status_code == 404

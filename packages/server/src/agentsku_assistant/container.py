@@ -26,7 +26,12 @@ from .adapters.checkout_strategies import (
 )
 from .adapters.gemini_adapter import GeminiResearchAdapter, gemini_client
 from .adapters.pydantic_ai_runtime import PydanticAIRuntime
-from .adapters.redis_adapter import RedisCache, RedisRateLimiter, RedisThreadStore
+from .adapters.redis_adapter import (
+    RedisCache,
+    RedisFeedbackStore,
+    RedisRateLimiter,
+    RedisThreadStore,
+)
 from .adapters.support_adapter import HttpSupportAdapter
 from .adapters.telemetry import agent_instrumentation
 from .adapters.tenants import StaticTenantDirectory
@@ -38,7 +43,7 @@ from .hooks import Hooks
 from .middleware.access import AccessGuard
 from .orchestrator import ChatService
 from .plugins import ENTRY_POINT_GROUP, Extensions, PluginSetup
-from .ports import TenantDirectory
+from .ports import FeedbackStore, TenantDirectory
 from .settings import Settings
 from .tools import Ports, default_registry
 
@@ -55,6 +60,7 @@ class Container:
     chat: ChatService | None
     """None when no LLM is configured; chat then answers 503."""
     checkout: CheckoutService
+    feedback: FeedbackStore
     agent_profile: dict[str, object]
     """This agent's `/.well-known/ucp` document."""
     probes: Mapping[str, Probe] = field(default_factory=dict)
@@ -209,6 +215,7 @@ async def build(settings: Settings, stack: AsyncExitStack) -> Container:
             ],
             hooks=ext.hooks,
         ),
+        feedback=RedisFeedbackStore(redis),
         agent_profile=agent_profile_document(profile, signer),
         probes={"redis": redis_ready, "agents": agents_ready},
     )

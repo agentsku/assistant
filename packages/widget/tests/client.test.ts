@@ -25,3 +25,18 @@ describe("HttpTransport.checkout", () => {
 		expect(JSON.parse(String(init.body))).toEqual(variant);
 	});
 });
+
+describe("HttpTransport.feedback", () => {
+	it("posts the rating of one reply", async () => {
+		const fetchImpl = vi.fn(async () => new Response(null, { status: 204 }));
+		const http = new HttpTransport("https://api.test", "pk_test_shop", fetchImpl);
+		await http.feedback("thread-0001", "turn-00001", "up");
+		const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+		expect(url).toBe("https://api.test/v1/feedback");
+		expect(JSON.parse(String(init.body))).toEqual({
+			threadId: "thread-0001",
+			turnId: "turn-00001",
+			rating: "up",
+		});
+	});
+});

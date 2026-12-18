@@ -17,6 +17,8 @@ export interface AssistantTransport {
 	/** Where to buy `variant`. `threadId` is the conversation, so the server adds to the basket it
 	 * opened for this shopper at the store rather than opening another. */
 	checkout(variant: VariantRef, threadId?: string | null): Promise<string>;
+	/** Record the shopper's thumbs up or down on one reply. */
+	feedback(threadId: string, turnId: string, rating: "up" | "down"): Promise<void>;
 	config(): Promise<PublicConfig | null>;
 }
 
@@ -93,6 +95,16 @@ export class HttpTransport implements AssistantTransport {
 		if (!response.ok) throw await failure(response);
 		const body = (await response.json()) as { url: string };
 		return body.url;
+	}
+
+	async feedback(threadId: string, turnId: string, rating: "up" | "down"): Promise<void> {
+		const response = await this.fetchImpl(`${this.apiBase}/v1/feedback`, {
+			method: "POST",
+			headers: { "Content-Type": "application/json", [KEY_HEADER]: this.key },
+			body: JSON.stringify({ threadId, turnId, rating }),
+			credentials: "omit",
+		});
+		if (!response.ok) throw await failure(response);
 	}
 
 	async config(): Promise<PublicConfig | null> {

@@ -6,6 +6,7 @@ the UCP wire.
 """
 
 from collections.abc import Iterable
+from datetime import datetime
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
@@ -488,3 +489,12 @@ class Thread(BaseModel):
                 p for p in self.shown if (p.store, p.id) != (product.store, product.id)
             ] + [product]
         del self.shown[:-MAX_SHOWN]
+
+
+class Feedback(BaseModel, frozen=True):
+    """A shopper's thumbs up or down on one reply: ids and the rating only, never the text."""
+
+    thread_id: str
+    turn_id: str
+    rating: Literal["up", "down"]
+    at: datetime

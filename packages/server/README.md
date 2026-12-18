@@ -65,6 +65,7 @@ Read from `ASKU_*` variables, and from `.env` in the working directory during de
 | `ASKU_TRACING` | `false` | Export OpenTelemetry traces: HTTP requests, agent runs, model requests, tool calls, UCP calls and Redis. See [Observability](#observability). |
 | `ASKU_TRACE_CONTENT` | `false` | Include prompts, replies and tool payloads in traces. Leave off in production: shopper messages are personal data. |
 | `ASKU_SENTRY_DSN` | none | Sentry DSN for error reports. Request bodies, prompts, replies and stack variables are never collected. |
+| `ASKU_ADMIN_TOKEN` | none | Bearer token for `GET /internal/v1/feedback?key=…` (a tenant's thumbs up/down: counts and the latest 100, ids and ratings only). Unset turns the endpoint off. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` (and other standard `OTEL_*`) | `http://localhost:4318` | Where traces go when `ASKU_TRACING` is on, e.g. a collector, Grafana Tempo, Honeycomb or Logfire; `OTEL_EXPORTER_OTLP_HEADERS` carries the backend's token. |
 | `HOST` / `PORT` | `0.0.0.0` / `8000` | Listen address for `agentsku-assistant`. |
 | `LOG_LEVEL` | `INFO` | Python log level. |

@@ -25,6 +25,7 @@ from .domain.models import (
     Source,
 )
 from .domain.policies import safe_https_url
+from .domain.suggestions import Suggestion
 
 
 def _optional_url(value: str | None) -> str | None:
@@ -332,7 +333,11 @@ class DoneEvent(WireModel):
 
     type: Literal["done"] = "done"
     thread_id: str
+    turn_id: str | None = None
+    """This turn's id, which feedback on the reply names."""
     usage: dict[str, Any] = Field(default_factory=dict)
+    suggestions: list[Suggestion] = Field(default_factory=list)
+    """Quick replies, as codes the widget shows in the shopper's language."""
 
 
 CARD_EVENTS = (
@@ -380,6 +385,14 @@ class ChatRequest(WireModel):
     locale: str | None = Field(default=None, pattern=r"^(auto|[a-z]{2,3}(-[A-Za-z0-9]{2,8})*)$")
     page: PageContext | None = None
     """What the shopper is looking at on the host page (`AgentSKU.setContext`)."""
+
+
+class FeedbackRequest(WireModel):
+    """POST /v1/feedback: a shopper's thumbs up or down on one reply."""
+
+    thread_id: str = Field(pattern=r"^[A-Za-z0-9_-]{8,64}$")
+    turn_id: str = Field(pattern=r"^[A-Za-z0-9._-]{8,64}$")
+    rating: Literal["up", "down"]
 
 
 class CheckoutRequest(WireModel):
