@@ -21,6 +21,9 @@ const EN = {
 	},
 	magnitude: { none: "", half_size: "by about half a size", full_size: "by about a full size" },
 	recommended: "Recommended size",
+	scale: { small: "Small", true: "True to size", large: "Large" },
+	previous: "Previous products",
+	next: "Next products",
 	sentiment: {
 		positive: "Mostly positive",
 		mixed: "Mixed",
@@ -70,6 +73,9 @@ const KA: Strings = {
 		full_size: "დაახლოებით ერთი ზომით",
 	},
 	recommended: "რეკომენდებული ზომა",
+	scale: { small: "პატარა", true: "ზუსტი", large: "დიდი" },
+	previous: "წინა პროდუქტები",
+	next: "შემდეგი პროდუქტები",
 	sentiment: {
 		positive: "ძირითადად დადებითი",
 		mixed: "შერეული",

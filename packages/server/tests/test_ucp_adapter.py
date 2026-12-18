@@ -145,3 +145,24 @@ def test_item_metadata_and_brand_reach_the_product() -> None:
     assert product is not None
     assert product.brand == "Nike"
     assert product.extensions == {"com.example.deal": {"customs_risk": "safe"}}
+
+
+def test_store_fit_data_survives_the_metadata_policy() -> None:
+    from ucp.protocol.models import CatalogItem
+
+    from agentsku_assistant.adapters.ucp_adapter import to_product
+    from agentsku_assistant.domain.models import FIT_METADATA_KEY
+
+    fit = {"verdict": "runs_small", "magnitude": "half_size"}
+    item = CatalogItem.model_validate(
+        {
+            "merchant_host": HOST,
+            "item_id": "p1",
+            "title": "Air Max 90",
+            "variants": [{"sku_id": "s1", "price": {"amount_minor": 8000, "currency": "USD"}}],
+            "metadata": {FIT_METADATA_KEY: fit, "fit": fit},
+        }
+    )
+    product = to_product(item, HOST)
+    assert product is not None
+    assert product.extensions == {FIT_METADATA_KEY: fit}

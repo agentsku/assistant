@@ -55,3 +55,37 @@ export const ImageIcon = (p: SVGProps<SVGSVGElement>) => (
 		<path d="m21 16-5-5-9 9" />
 	</svg>
 );
+
+export const SparkIcon = (p: SVGProps<SVGSVGElement>) => (
+	<svg aria-hidden="true" {...base} {...p}>
+		<path d="M12 3.5 13.9 9a1.6 1.6 0 0 0 1.1 1.1l5.5 1.9-5.5 1.9a1.6 1.6 0 0 0-1.1 1.1L12 20.5 10.1 15a1.6 1.6 0 0 0-1.1-1.1L3.5 12 9 10.1A1.6 1.6 0 0 0 10.1 9Z" />
+	</svg>
+);
+
+export const ChevronIcon = ({
+	dir = "right",
+	...p
+}: SVGProps<SVGSVGElement> & { dir?: "left" | "right" }) => (
+	<svg aria-hidden="true" {...base} {...p}>
+		<path d={dir === "left" ? "m15 18-6-6 6-6" : "m9 18 6-6-6-6"} />
+	</svg>
+);
+
+export const CheckIcon = (p: SVGProps<SVGSVGElement>) => (
+	<svg aria-hidden="true" {...base} {...p}>
+		<path d="M20 6 9 17l-5-5" />
+	</svg>
+);
+
+export const MinusIcon = (p: SVGProps<SVGSVGElement>) => (
+	<svg aria-hidden="true" {...base} {...p}>
+		<path d="M5 12h14" />
+	</svg>
+);
+
+export const BagIcon = (p: SVGProps<SVGSVGElement>) => (
+	<svg aria-hidden="true" {...base} {...p}>
+		<path d="M6 8h12l-1 12H7L6 8Z" />
+		<path d="M9 8V6a3 3 0 0 1 6 0v2" />
+	</svg>
+);

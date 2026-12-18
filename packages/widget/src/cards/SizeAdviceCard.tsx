@@ -2,35 +2,55 @@ import { useWidget } from "../context";
 import type { CardOf } from "../protocol";
 import { Card } from "./Card";
 
-const TONE: Record<string, string> = {
-	true_to_size: "bg-emerald-600 text-white",
-	runs_small: "bg-amber-500 text-black",
-	runs_large: "bg-amber-500 text-black",
-	unknown: "bg-line text-fg",
-};
+/** Where the marker sits on the small → large scale, in percent; null when the fit is unknown. */
+function position(verdict: string, magnitude: string): number | null {
+	const shift = magnitude === "full_size" ? 42 : magnitude === "half_size" ? 24 : 32;
+	if (verdict === "true_to_size") return 50;
+	if (verdict === "runs_small") return 50 - shift;
+	if (verdict === "runs_large") return 50 + shift;
+	return null;
+}
 
-/** How a model fits: the verdict, how much, and the size to pick, with sources. */
+/** How a model fits: the verdict on a small-to-large scale, the size to pick, and sources. */
 export function SizeAdviceCard({ card }: { card: CardOf<"size_advice"> }) {
 	const { t } = useWidget();
+	const at = position(card.verdict, card.magnitude);
 	return (
-		<Card.Root as="section" className="p-3 text-sm">
-			<p className="text-xs text-muted">
+		<Card.Root as="section" className="p-3.5 text-sm">
+			<p className="text-caption font-semibold uppercase tracking-wide text-muted">
 				{card.brand} {card.model}
 			</p>
-			<div className="mt-1 flex flex-wrap items-center gap-2">
-				<span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${TONE[card.verdict]}`}>
-					{t.fit[card.verdict]}
-				</span>
+			<p className="mt-1 font-semibold text-fg">
+				{t.fit[card.verdict]}
 				{t.magnitude[card.magnitude] && (
-					<span className="text-xs text-muted">{t.magnitude[card.magnitude]}</span>
+					<span className="font-normal text-muted"> · {t.magnitude[card.magnitude]}</span>
 				)}
-			</div>
-			{card.recommendedSize && (
-				<p className="mt-2">
-					{t.recommended}: <strong className="text-base">{card.recommendedSize}</strong>
-				</p>
+			</p>
+			{at !== null && (
+				<div className="mt-3" aria-hidden>
+					<div className="relative h-1.5 rounded-full bg-line">
+						<span className="absolute inset-y-0 start-1/2 w-px -translate-x-1/2 bg-muted/50" />
+						<span
+							className="absolute top-1/2 size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-surface bg-accent shadow-card"
+							style={{ insetInlineStart: `${at}%` }}
+						/>
+					</div>
+					<div className="mt-1.5 flex justify-between text-caption text-muted">
+						<span>{t.scale.small}</span>
+						<span>{t.scale.true}</span>
+						<span>{t.scale.large}</span>
+					</div>
+				</div>
 			)}
-			{card.notes && <p className="mt-1 text-xs text-muted">{card.notes}</p>}
+			{card.recommendedSize && (
+				<div className="mt-3 flex items-center justify-between gap-3 rounded-xl bg-accent-soft px-3 py-2.5">
+					<span className="text-xs font-medium text-fg-2">{t.recommended}</span>
+					<strong className="text-lg leading-none text-accent-text tabular-nums">
+						{card.recommendedSize}
+					</strong>
+				</div>
+			)}
+			{card.notes && <p className="mt-2.5 text-xs leading-relaxed text-muted">{card.notes}</p>}
 			<Card.Sources sources={card.sources} />
 		</Card.Root>
 	);

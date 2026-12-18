@@ -12,7 +12,7 @@ from typing import Any
 
 from pydantic import ValidationError
 from redis.asyncio import Redis
-from redis.exceptions import RedisError
+from redis.exceptions import RedisError, WatchError
 
 from ..domain import keys
 from ..domain.models import Thread
@@ -72,6 +72,29 @@ class RedisThreadStore:
         await self._redis.set(
             keys.thread(thread.tenant, thread.id), thread.model_dump_json(), px=_ms(ttl)
         )
+
+    async def claim(self, tenant: str, thread_id: str, ttl: timedelta) -> str | None:
+        """Hold the thread with SET NX, so one replica's turn excludes every other's."""
+        token = secrets.token_hex(16)
+        held = await self._redis.set(
+            keys.thread_lock(tenant, thread_id), token, nx=True, px=_ms(ttl)
+        )
+        return token if held else None
+
+    async def release(self, tenant: str, thread_id: str, token: str) -> None:
+        """Delete the hold only while `token` owns it, in a WATCH transaction: a hold that lapsed
+        and was taken by another turn stays with that turn."""
+        key = keys.thread_lock(tenant, thread_id)
+        async with self._redis.pipeline(transaction=True) as pipe:
+            try:
+                await pipe.watch(key)
+                if await pipe.get(key) != token:
+                    return
+                pipe.multi()
+                pipe.delete(key)
+                await pipe.execute()
+            except WatchError:
+                return
 
 
 class RedisRateLimiter:

@@ -4,13 +4,19 @@ Tools emit UI events (status, cards, advice) while the agent runtime yields repl
 one queue so the widget receives them in the order they happen. Hooks run before the turn (and
 may answer it themselves), after each tool call, and after the turn once `done` has been sent; a
 client that disconnects before reading `done` skips `after_turn`.
+
+A turn on an existing thread holds it while it runs, so a second message on the same thread (another
+tab, a retry racing the first answer) can't interleave with it and overwrite its history: the second
+gets a retryable `thread_busy` error instead.
 """
 
 import asyncio
 import logging
 import secrets
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
+from contextlib import aclosing
 from dataclasses import dataclass, field
+from datetime import timedelta
 
 from .domain import keys
 from .domain.models import MerchantConfig, StoreCapabilities, Thread, Turn
@@ -36,12 +42,37 @@ class ChatService:
     threads: ThreadStore
     hooks: Hooks = field(default_factory=Hooks)
     max_history_turns: int = 20
+    thread_hold: timedelta = keys.THREAD_LOCK_TTL
+    """The longest a turn holds its thread; past it, a stuck turn no longer blocks the thread."""
 
     async def stream(
         self, merchant: MerchantConfig, request: ChatRequest, request_id: str | None = None
-    ) -> AsyncIterator[WireModel]:
+    ) -> AsyncGenerator[WireModel]:
         """Answer `request` for `merchant`, yielding events until `done`. `request_id`
         correlates the turn's logs and traces (a fresh one when omitted)."""
+        tenant, thread_id = merchant.publishable_key, request.thread_id
+        busy, token = await self._claim(tenant, thread_id)
+        if busy:
+            assert thread_id is not None  # noqa: S101
+            yield ErrorEvent(
+                code="thread_busy",
+                message="Your previous message is still being answered. Try again in a moment.",
+                retryable=True,
+            )
+            yield DoneEvent(thread_id=thread_id)
+            return
+        try:
+            async with aclosing(self._turn(merchant, request, request_id)) as events:
+                async for event in events:
+                    yield event
+        finally:
+            if thread_id is not None and token is not None:
+                await self._release(tenant, thread_id, token)
+
+    async def _turn(
+        self, merchant: MerchantConfig, request: ChatRequest, request_id: str | None
+    ) -> AsyncGenerator[WireModel]:
+        """One turn, with its thread already held."""
         thread = await self._thread(merchant, request.thread_id)
         run = RunInfo(
             tenant=merchant.publishable_key,
@@ -124,6 +155,9 @@ class ChatService:
                 yield item
             await task
             if failed:
+                # The shopper never saw this turn's answer, so an open consent question stays open.
+                if thread.pending_connected_search is None:
+                    thread.pending_connected_search = ctx.consent_query
                 yield failed[0]
             else:
                 thread.turns.append(Turn(role="user", content=request.message))
@@ -152,6 +186,28 @@ class ChatService:
         finally:
             if not task.done():
                 task.cancel()
+
+    async def _claim(self, tenant: str, thread_id: str | None) -> tuple[bool, str | None]:
+        """Whether another turn holds `thread_id`, and this turn's token when it now holds it.
+        A new thread needs no hold (nobody else knows its id), and a failing thread store
+        degrades to an unheld turn rather than refusing the shopper."""
+        if thread_id is None:
+            return False, None
+        try:
+            token = await self.threads.claim(tenant, thread_id, self.thread_hold)
+        except Exception:
+            log.exception("thread store unavailable; answering without holding the thread")
+            return False, None
+        return token is None, token
+
+    async def _release(self, tenant: str, thread_id: str, token: str) -> None:
+        """Let go of the thread; on failure, the hold lapses after `thread_hold`."""
+        try:
+            await self.threads.release(tenant, thread_id, token)
+        except Exception:
+            log.exception(
+                "thread store unavailable; thread %s stays held until it lapses", thread_id
+            )
 
     async def _thread(self, merchant: MerchantConfig, thread_id: str | None) -> Thread:
         """The tenant's thread `thread_id`, or a fresh one when absent, expired, foreign or

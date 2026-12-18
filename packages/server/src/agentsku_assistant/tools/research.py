@@ -4,17 +4,20 @@ Both read the (brand, model) research cache first and call grounded web search o
 so the web is never searched on every turn.
 """
 
+import logging
 from typing import Any
 
 from pydantic import BaseModel, Field, ValidationError
 
 from ..domain import keys
-from ..domain.models import Capability, FitData, ReviewSummary, SizeAdvice
+from ..domain.models import FIT_METADATA_KEY, Capability, FitData, ReviewSummary, SizeAdvice
 from ..domain.policies import enforce_grounding
-from ..ports import ToolSpec
+from ..ports import PortError, ToolSpec
 from ..schemas import ReviewSummaryEvent, SizeAdviceEvent
 from .context import TurnContext
 from .registry import Requires, Tool
+
+log = logging.getLogger(__name__)
 
 
 class ResearchReviewsArgs(BaseModel):
@@ -128,11 +131,16 @@ class ResearchModelSizing(Tool):
 
     @staticmethod
     async def _store_fit(ctx: TurnContext, args: ResearchSizingArgs) -> SizeAdvice | None:
-        """Advice from the store's pre-computed fit metadata, if the product carries it."""
+        """Advice from the store's pre-computed fit metadata, if the product carries it. A failed
+        lookup is no advice: the caller falls back to the cache and web research."""
         if not args.product_id or not ctx.capabilities.supports(Capability.CATALOG):
             return None
-        product = await ctx.ports.catalog.lookup(ctx.merchant.store_domain, args.product_id)
-        raw = product.extensions.get("fit") if product else None
+        try:
+            product = await ctx.ports.catalog.lookup(ctx.merchant.store_domain, args.product_id)
+        except PortError as exc:
+            log.warning("store fit lookup failed; researching instead: %s", exc)
+            return None
+        raw = product.extensions.get(FIT_METADATA_KEY) if product else None
         if raw is None:
             return None
         try:

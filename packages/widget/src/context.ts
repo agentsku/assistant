@@ -1,4 +1,4 @@
-import { createContext, useContext } from "react";
+import { createContext, use } from "react";
 import type { CardRenderers } from "./cards/registry";
 import type { WidgetConfig } from "./config";
 import type { Strings } from "./i18n";
@@ -27,7 +27,7 @@ export interface WidgetContextValue {
 export const WidgetContext = createContext<WidgetContextValue | null>(null);
 
 export function useWidget(): WidgetContextValue {
-	const value = useContext(WidgetContext);
+	const value = use(WidgetContext);
 	if (!value) throw new Error("useWidget outside <WidgetContext>");
 	return value;
 }

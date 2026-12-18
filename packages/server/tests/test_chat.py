@@ -1,12 +1,20 @@
 """The orchestrator and tools, end to end through a scripted runtime and in-memory ports."""
 
 import asyncio
+from collections.abc import AsyncIterator
+from dataclasses import replace
+from datetime import timedelta
 from typing import Any
 
 import pytest
 from pydantic import BaseModel
 
-from agentsku_assistant.domain.models import CatalogQuery, Product, StoreCapabilities
+from agentsku_assistant.domain.models import (
+    FIT_METADATA_KEY,
+    CatalogQuery,
+    Product,
+    StoreCapabilities,
+)
 from agentsku_assistant.orchestrator import ChatService
 from agentsku_assistant.ports import PortError, ToolSpec, TurnLimitExceeded
 from agentsku_assistant.schemas import ChatRequest
@@ -147,6 +155,26 @@ async def test_connected_search_requires_asking_first() -> None:
     assert "search_connected_stores" not in third.seen_tools
 
 
+async def test_failed_turn_keeps_the_consent_question_open() -> None:
+    threads = MemoryThreads()
+    catalog = FakeCatalog(
+        {"shop.example": [], "partner.example": [product("x1", "partner.example")]}
+    )
+    tenant = {"connected_stores": ("partner.example",)}
+    first = ScriptedRuntime(script=[("search_catalog", {"query": "runner"})])
+    events = await run(service(first, catalog, threads=threads), "runner", tenant=tenant)
+    thread_id = events[-1].thread_id
+
+    failing = ScriptedRuntime(fail=True)
+    events = await run(service(failing, catalog, threads=threads), "yes", thread_id, tenant=tenant)
+    assert "search_connected_stores" in failing.seen_tools
+    assert types(events)[-2:] == ["error", "done"]
+
+    retry = ScriptedRuntime(script=[("search_connected_stores", {"shopper_confirmed": True})])
+    await run(service(retry, catalog, threads=threads), "yes", thread_id, tenant=tenant)
+    assert retry.results[0]["searched"] is True
+
+
 async def test_connected_search_declined() -> None:
     threads = MemoryThreads()
     catalog = FakeCatalog({"shop.example": []})
@@ -189,7 +217,9 @@ async def test_invented_review_count_is_removed() -> None:
 
 async def test_sizing_prefers_store_fit_data() -> None:
     research = FakeResearch()
-    fitted = product(extensions={"fit": {"verdict": "runs_large", "magnitude": "full_size"}})
+    fitted = product(
+        extensions={FIT_METADATA_KEY: {"verdict": "runs_large", "magnitude": "full_size"}}
+    )
     catalog = FakeCatalog({"shop.example": [fitted]})
     runtime = ScriptedRuntime(
         script=[("research_model_sizing", {"brand": "NB", "model": "530", "product_id": "p1"})]
@@ -198,6 +228,21 @@ async def test_sizing_prefers_store_fit_data() -> None:
     advice = next(e for e in events if e.type == "size_advice")
     assert (advice.verdict, advice.magnitude) == ("runs_large", "full_size")
     assert research.calls == []
+
+
+async def test_sizing_researches_when_the_store_lookup_fails() -> None:
+    class LookupDown(FakeCatalog):
+        async def lookup(self, store: str, product_id: str) -> Product | None:
+            raise PortError("down")
+
+    research = FakeResearch()
+    runtime = ScriptedRuntime(
+        script=[("research_model_sizing", {"brand": "NB", "model": "530", "product_id": "p1"})]
+    )
+    events = await run(service(runtime, LookupDown(), research=research), "fit?")
+    assert "error" not in runtime.results[0]
+    assert len(research.calls) == 1
+    assert any(e.type == "size_advice" for e in events)
 
 
 async def test_sizing_with_constraints_always_researches() -> None:
@@ -238,6 +283,75 @@ async def test_tool_failure_becomes_model_visible_error() -> None:
     events = await run(service(runtime, catalog), "x")
     assert "unavailable" in runtime.results[0]["error"]
     assert types(events)[-1] == "done"
+
+
+class GatedRuntime:
+    """AgentRuntime whose reply waits for `gate`, to hold a turn open."""
+
+    def __init__(self) -> None:
+        self.gate = asyncio.Event()
+        self.started = asyncio.Event()
+
+    async def stream(self, **_: Any) -> AsyncIterator[str]:
+        self.started.set()
+        await self.gate.wait()
+        yield "done"
+
+
+async def test_a_second_turn_on_a_busy_thread_is_refused() -> None:
+    threads = MemoryThreads()
+    gated = GatedRuntime()
+    svc = service(ScriptedRuntime(), threads=threads)
+    first_events = await run(svc, "hi")
+    thread_id = first_events[-1].thread_id
+
+    busy_svc = replace(svc, runtime=gated)
+    first = asyncio.create_task(run(busy_svc, "one", thread_id))
+    async with asyncio.timeout(2):
+        await gated.started.wait()
+    # Without the hold, this turn would wait on the gate too: fail rather than hang.
+    async with asyncio.timeout(2):
+        second = await run(busy_svc, "two", thread_id)
+    assert types(second) == ["error", "done"]
+    assert second[0].code == "thread_busy"
+    assert second[0].retryable
+    assert second[1].thread_id == thread_id
+
+    gated.gate.set()
+    assert types(await first)[-1] == "done"
+    saved = await threads.load("pk_test_shop", thread_id)
+    assert saved is not None
+    assert [t.content for t in saved.turns if t.role == "user"] == ["hi", "one"]
+    assert threads.holds == {}
+
+
+async def test_a_disconnected_turn_lets_go_of_its_thread() -> None:
+    threads = MemoryThreads()
+    svc = service(ScriptedRuntime(), threads=threads)
+    thread_id = (await run(svc, "hi"))[-1].thread_id
+    gated = GatedRuntime()
+    stream = replace(svc, runtime=gated).stream(
+        merchant(), ChatRequest(message="one", thread_id=thread_id)
+    )
+    pending = asyncio.ensure_future(anext(stream))
+    async with asyncio.timeout(2):
+        await gated.started.wait()
+    assert threads.holds
+    pending.cancel()
+    await asyncio.gather(pending, return_exceptions=True)
+    await stream.aclose()
+    assert threads.holds == {}
+
+
+async def test_a_failing_thread_hold_still_answers() -> None:
+    class NoHolds(MemoryThreads):
+        async def claim(self, tenant: str, thread_id: str, ttl: timedelta) -> str | None:
+            raise ConnectionError("redis down")
+
+    svc = service(ScriptedRuntime(), threads=NoHolds())
+    events = await run(svc, "hi", "thread-abc-123")
+    assert types(events)[-1] == "done"
+    assert "error" not in types(events)
 
 
 class SlowArgs(BaseModel):

@@ -68,6 +68,11 @@
   `Card.Body`, `Card.Heading`, `Card.Badges`, `Card.Fields`, `Card.Actions`, `Card.Sources`); a card
   for an event is named after it (`review_summary` → `ReviewSummaryCard`). Name components after
   what they show, without `View`-style suffixes, and split a large one into named parts in its file.
-- Styles go through Tailwind classes using the `--asku-*` tokens in `widget.css`; nothing may style
-  the host page.
+- Styles go through Tailwind classes using the tokens in `widget.css` `@theme`; nothing may style
+  the host page. The default color, type, radius and container scales are cleared, so use the
+  semantic tokens (`bg-surface`, `text-negative`, `text-caption`, `rounded-asku`), never palette
+  colors or arbitrary values a token covers; add a token first. Sizes are px, since rem follows the
+  host page's root font size; `pnpm build` fails on rem outside media queries.
+- Buttons and button-like links use the `button()` variants in `components/button.ts` (CVA), by
+  intent and size; extra classes may only add layout, as classes aren't merged.
 - Run `pnpm verify` (biome, tsc, vitest) before finishing.

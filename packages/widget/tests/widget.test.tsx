@@ -108,6 +108,39 @@ describe("Widget", () => {
 		expect(navigate).toHaveBeenCalledWith("https://shop.example/p/p1");
 	});
 
+	it("never navigates to a URL that isn't https", async () => {
+		const transport = new FakeTransport([
+			{ type: "product_cards", items: [card({ url: "javascript:alert(1)" })] },
+			{ type: "done", threadId: "t", usage: {} },
+		]);
+		const { navigate } = setup(transport);
+		await ask("runners");
+		fireEvent.click(screen.getByLabelText("Runner 530"));
+		expect(navigate).not.toHaveBeenCalled();
+	});
+
+	it("falls back to the product page when checkout returns an unsafe URL", async () => {
+		const transport = new FakeTransport();
+		transport.checkout = async () => "javascript:alert(1)";
+		const { navigate } = setup(transport);
+		await ask("runners");
+		fireEvent.click(screen.getByRole("button", { name: "43" }));
+		fireEvent.click(screen.getByRole("button", { name: "Add to cart" }));
+		await waitFor(() => expect(navigate).toHaveBeenCalledWith("https://shop.example/p/p1"));
+		expect(navigate).toHaveBeenCalledTimes(1);
+	});
+
+	it("starts one turn when two messages are sent in the same tick", async () => {
+		const { transport, emit, ref } = setup();
+		act(() => {
+			ref.current?.send("first");
+			ref.current?.send("second");
+		});
+		await screen.findByText("Runner 530");
+		expect(transport.inputs.map((i) => i.message)).toEqual(["first"]);
+		expect(emit.mock.calls.filter(([name]) => name === "message_sent")).toHaveLength(1);
+	});
+
 	it("renders size advice, reviews and the support button", async () => {
 		const transport = new FakeTransport([
 			{
@@ -333,6 +366,38 @@ describe("Widget", () => {
 		expect(emit).toHaveBeenCalledWith("close", {});
 		act(() => ref.current?.send("via api"));
 		expect(await screen.findByText("Runner 530")).toBeTruthy();
+
+		emit.mockClear();
+		act(() => {
+			ref.current?.open();
+			ref.current?.toggle();
+			ref.current?.toggle();
+		});
+		expect(emit.mock.calls.map(([name]) => name)).toEqual(["close", "open"]);
+	});
+
+	it("keeps the panel beside a moved launcher as the window resizes", () => {
+		localStorage.setItem(
+			"asku:launcher:pk_test_shop",
+			JSON.stringify({ side: "right", bottom: 500 }),
+		);
+		const height = window.innerHeight;
+		try {
+			window.innerHeight = 768;
+			setup();
+			const dialog = screen.getByRole("dialog");
+			// More room below the launcher than above: the panel hangs from the top.
+			expect(dialog.style.top).toBe("292px");
+			act(() => {
+				window.innerHeight = 1068;
+				window.dispatchEvent(new Event("resize"));
+			});
+			// The window grew: now there is more room above, so the panel sits over the launcher.
+			expect(dialog.style.top).toBe("");
+			expect(dialog.style.bottom).toBe("580px");
+		} finally {
+			window.innerHeight = height;
+		}
 	});
 
 	it("keeps the conversation across remounts (same tab navigation)", async () => {

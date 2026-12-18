@@ -1,5 +1,12 @@
 {
   "skills": {
+    "building-pydantic-ai-agents": {
+      "commit": "8d3b5aea3737173fce7180cdd79ea8dbe23109d8",
+      "computedHash": "433337a7d3227af428621c007a01bceca0caf621ab1a770adc39754ad6cba06e",
+      "skillPath": "skills/building-pydantic-ai-agents/SKILL.md",
+      "source": "pydantic/skills",
+      "sourceType": "github"
+    },
     "modern-python": {
       "commit": "c8b882174a4a67ef0ff56ea9eb1f02fd62e764e5",
       "computedHash": "6f78e1948cc291dfc71672a87f83a02de3cec01545ed289312ce432d129ec00b",

@@ -15,7 +15,7 @@ import { Panel } from "./components/Panel";
 import { Thread } from "./components/Thread";
 import { useLauncherPlace } from "./components/useLauncherPlace";
 import { useMediaQuery } from "./components/useMediaQuery";
-import type { WidgetConfig } from "./config";
+import { safeUrl, type WidgetConfig } from "./config";
 import { type CardActions, WidgetContext } from "./context";
 import { strings, uiLanguage } from "./i18n";
 import type { CardAction, CardOf, ProductCard, VariantRef } from "./protocol";
@@ -77,20 +77,22 @@ export function Widget({
 		config.appearance.position === "bottom-left" ? "left" : "right",
 	);
 
+	// The open state as of the last change, read by the imperative API without a stale closure.
+	// Reporting happens here, not in a state updater, which React may call more than once.
+	const openRef = useRef(open);
 	const setOpenAndEmit = useCallback(
 		(next: boolean) => {
-			setOpen((prev) => {
-				if (prev !== next) emit(next ? "open" : "close", {});
-				return next;
-			});
+			if (openRef.current === next) return;
+			openRef.current = next;
+			setOpen(next);
+			emit(next ? "open" : "close", {});
 		},
 		[emit],
 	);
 
 	const send = useCallback(
 		(text: string) => {
-			emit("message_sent", { text });
-			void chat.send(text);
+			if (chat.send(text)) emit("message_sent", { text });
 		},
 		[chat.send, emit],
 	);
@@ -100,14 +102,14 @@ export function Widget({
 		() => ({
 			open: () => setOpenAndEmit(true),
 			close: () => setOpenAndEmit(false),
-			toggle: () => setOpenAndEmit(!open),
+			toggle: () => setOpenAndEmit(!openRef.current),
 			send: (text: string) => {
 				setOpenAndEmit(true);
 				send(text);
 			},
 			reset: chat.reset,
 		}),
-		[open, send, setOpenAndEmit, chat.reset],
+		[send, setOpenAndEmit, chat.reset],
 	);
 
 	const wasOpen = useRef(open);
@@ -130,7 +132,8 @@ export function Widget({
 	const actions = useMemo<CardActions>(
 		() => ({
 			openProduct(product) {
-				if (emit("product_click", { product }) && product.url) navigate(product.url);
+				const url = safeUrl(product.url);
+				if (emit("product_click", { product }) && url) navigate(url);
 			},
 			async addToCart(product, variantId) {
 				const variant: VariantRef = {
@@ -140,11 +143,14 @@ export function Widget({
 					quantity: 1,
 				};
 				if (!emit("add_to_cart", { variant, product })) return;
+				let url: string | null = null;
 				try {
-					navigate(await transport.checkout(variant));
+					url = safeUrl(await transport.checkout(variant));
 				} catch {
-					if (product.url) navigate(product.url);
+					// Checkout is unavailable: the product page is the next best place to buy.
 				}
+				url ??= safeUrl(product.url);
+				if (url) navigate(url);
 			},
 			runAction(card, action) {
 				if (!emit("card_action", { card, action })) return false;
@@ -172,10 +178,10 @@ export function Widget({
 						onReset={chat.reset}
 					>
 						<Thread state={chat.state} onSend={send} onRetry={chat.retry} />
-						{config.branding.showPoweredBy && (
-							<p className="text-center text-[10px] text-muted">{t.poweredBy}</p>
-						)}
 						<Composer ref={input} running={chat.state.running} onSend={send} onStop={chat.stop} />
+						<p className="pb-[max(8px,env(safe-area-inset-bottom))] text-center text-micro text-muted">
+							{config.branding.showPoweredBy ? t.poweredBy : null}
+						</p>
 					</Panel>
 				)}
 				{!(open && mobile) && (

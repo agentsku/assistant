@@ -44,6 +44,21 @@ async def test_threads_round_trip(redis: FakeAsyncRedis) -> None:
     assert await store.load("pk_test_a", "bad") is None
 
 
+async def test_a_thread_is_held_by_one_turn_at_a_time(redis: FakeAsyncRedis) -> None:
+    store = RedisThreadStore(redis)
+    hold = timedelta(minutes=2)
+    token = await store.claim("pk_test_a", "t1", hold)
+    assert token is not None
+    assert 0 < await redis.pttl("asku:thread-lock:pk_test_a:t1") <= 120_000
+    assert await store.claim("pk_test_a", "t1", hold) is None
+    assert await store.claim("pk_test_b", "t1", hold) is not None
+
+    await store.release("pk_test_a", "t1", "not-the-token")
+    assert await store.claim("pk_test_a", "t1", hold) is None
+    await store.release("pk_test_a", "t1", token)
+    assert await store.claim("pk_test_a", "t1", hold) is not None
+
+
 async def test_rate_limiter_sliding_window(redis: FakeAsyncRedis) -> None:
     limiter = RedisRateLimiter(redis)
     window = timedelta(minutes=1)
