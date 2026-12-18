@@ -11,6 +11,7 @@ from pydantic import BaseModel
 
 from agentsku_assistant.domain.models import (
     FIT_METADATA_KEY,
+    BuyerContext,
     CatalogQuery,
     Product,
     StoreCapabilities,
@@ -175,6 +176,42 @@ async def test_failed_turn_keeps_the_consent_question_open() -> None:
     assert retry.results[0]["searched"] is True
 
 
+async def test_stores_get_the_shoppers_language_and_country() -> None:
+    catalog = FakeCatalog({"shop.example": [product()]})
+    runtime = ScriptedRuntime(script=[("search_catalog", {"query": "runner"})])
+    await run(service(runtime, catalog), "runner", tenant={"buyer_country": "GE"})
+    assert catalog.buyers == [BuyerContext(language="en", country="GE")]
+
+
+async def test_products_shown_earlier_are_named_to_the_model() -> None:
+    threads = MemoryThreads()
+    catalog = FakeCatalog(
+        {"shop.example": [product("p1", title="Runner 530"), product("p2", title="Runner 990")]}
+    )
+    first = ScriptedRuntime(script=[("search_catalog", {"query": "runner"})])
+    thread_id = (await run(service(first, catalog, threads=threads), "runners"))[-1].thread_id
+    assert "Products already shown" not in first.seen_instructions
+
+    second = ScriptedRuntime()
+    await run(service(second, catalog, threads=threads), "the second one?", thread_id)
+    assert "1. Runner 530 (id p1); 2. Runner 990 (id p2)" in second.seen_instructions
+
+
+async def test_search_states_each_store_policy_once() -> None:
+    from agentsku_assistant.domain.models import StorePolicy
+
+    returns = StorePolicy(type="dev.ucp.shopping.policy.return", terms="No returns.")
+    catalog = FakeCatalog(
+        {"shop.example": [product("p1", policies=[returns]), product("p2", policies=[returns])]}
+    )
+    runtime = ScriptedRuntime(script=[("search_catalog", {"query": "runner"})])
+    await run(service(runtime, catalog), "runner")
+    assert runtime.results[0]["store_policies"] == [
+        {"store": "shop.example", "kind": "return", "terms": "No returns."}
+    ]
+    assert "policies" not in runtime.results[0]["products"][0]
+
+
 async def test_connected_search_declined() -> None:
     threads = MemoryThreads()
     catalog = FakeCatalog({"shop.example": []})
@@ -232,7 +269,9 @@ async def test_sizing_prefers_store_fit_data() -> None:
 
 async def test_sizing_researches_when_the_store_lookup_fails() -> None:
     class LookupDown(FakeCatalog):
-        async def lookup(self, store: str, product_id: str) -> Product | None:
+        async def lookup(
+            self, store: str, product_id: str, buyer: BuyerContext | None = None
+        ) -> Product | None:
             raise PortError("down")
 
     research = FakeResearch()
@@ -275,7 +314,9 @@ async def test_lookup_refuses_unknown_store() -> None:
 
 async def test_tool_failure_becomes_model_visible_error() -> None:
     class Down(FakeCatalog):
-        async def search(self, store: str, query: CatalogQuery) -> list[Product]:
+        async def search(
+            self, store: str, query: CatalogQuery, buyer: BuyerContext | None = None
+        ) -> list[Product]:
             raise PortError("down")
 
     catalog = Down()

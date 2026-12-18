@@ -24,7 +24,7 @@
 - Hard guarantees live in code, not prompts: grounded review counts (`enforce_grounding`), the
   connected-store permission gate, Origin allowlists, URL sanitization (https-only URL fields in
   `schemas.py`), and the tool chain (event guard, result checks, timeouts) that wraps every tool.
-- New checkout paths (AP2) are `CheckoutStrategy` implementations added ahead of the others in
+- New checkout paths are `CheckoutStrategy` implementations added ahead of the others in
   `container.py`.
 - Money is integer ISO 4217 minor units end to end, as in UCP.
 - Shopper text (messages, replies, tool payloads) never goes into logs, metrics or error reports,

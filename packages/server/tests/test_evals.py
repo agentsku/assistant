@@ -110,3 +110,13 @@ def test_check_ignores_prices_when_not_grounded() -> None:
     result = TurnResult("hi", "Only $5!", [], [], [])
     assert check(Expect(grounded_prices=False), result, []) == []
     assert Capability.CATALOG in Scenario(name="x", turns=[{"user": "hi"}]).capabilities
+
+
+def test_check_looks_for_text_in_tool_results() -> None:
+    from agentsku_assistant.hooks import ToolCall
+    from agentsku_assistant.testing import merchant
+
+    call = ToolCall(merchant(), "t", "search_catalog", {}, {"terms": "Orders can't be returned"}, 1)
+    result = TurnResult("hi", "OK", [], [call], [])
+    expect = Expect(results_contain=["can't BE returned", "warranty"], grounded_prices=False)
+    assert check(expect, result, []) == ["no tool result contains 'warranty'"]

@@ -11,6 +11,7 @@ from typing import Any
 from pydantic import JsonValue
 
 from ..domain.models import (
+    BuyerContext,
     Capability,
     CatalogQuery,
     GroundedSnippet,
@@ -22,6 +23,7 @@ from ..domain.models import (
     SizeAdvice,
     Source,
     StoreCapabilities,
+    StorePolicy,
     SupportContact,
     Thread,
     Turn,
@@ -40,6 +42,7 @@ def product(
     compare_at: int | None = 15000,
     currency: str = "USD",
     extensions: dict[str, JsonValue] | None = None,
+    policies: Sequence[StorePolicy] = (),
 ) -> Product:
     """A product with one variant per size."""
     return Product(
@@ -61,6 +64,7 @@ def product(
             for size, stock in sizes
         ),
         extensions=extensions or {},
+        policies=tuple(policies),
     )
 
 
@@ -86,6 +90,8 @@ class FakeCatalog:
     )
     failing: set[str] = field(default_factory=set)
     searches: list[tuple[str, CatalogQuery]] = field(default_factory=list)
+    buyers: list[BuyerContext | None] = field(default_factory=list)
+    """The buyer context of every search and lookup, in order."""
 
     async def capabilities(self, store: str) -> StoreCapabilities:
         """`caps`, or a PortError for a failing store."""
@@ -93,16 +99,22 @@ class FakeCatalog:
             raise PortError("discovery failed")
         return self.caps
 
-    async def search(self, store: str, query: CatalogQuery) -> list[Product]:
+    async def search(
+        self, store: str, query: CatalogQuery, buyer: BuyerContext | None = None
+    ) -> list[Product]:
         """Products of `store` whose title contains any word of the query."""
         self.searches.append((store, query))
+        self.buyers.append(buyer)
         if store in self.failing:
             raise PortError(f"{store} down")
         words = query.query.lower().split()
         return [p for p in self.products.get(store, []) if any(w in p.title.lower() for w in words)]
 
-    async def lookup(self, store: str, product_id: str) -> Product | None:
+    async def lookup(
+        self, store: str, product_id: str, buyer: BuyerContext | None = None
+    ) -> Product | None:
         """The product with `product_id` in `store`, or None."""
+        self.buyers.append(buyer)
         return next((p for p in self.products.get(store, []) if p.id == product_id), None)
 
 

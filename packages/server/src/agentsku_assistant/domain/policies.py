@@ -26,6 +26,17 @@ _METADATA_MAX_DEPTH = 6
 _JSON: TypeAdapter[Any] = TypeAdapter(Any)
 
 
+_URL_TEXT = re.compile(r"\b[a-z][a-z0-9+.-]*://\S+", re.IGNORECASE)
+POLICY_MAX_CHARS = 600
+"""The longest policy summary the model is given."""
+
+
+def policy_terms(text: str) -> str:
+    """A store policy's summary as the model may read it: links replaced, since links go to the
+    shopper in cards, never to the model, and the length bounded."""
+    return " ".join(_URL_TEXT.sub("(link)", text).split())[:POLICY_MAX_CHARS]
+
+
 def safe_https_url(url: object) -> str | None:
     """`url` when it is an absolute https:// URL with a host and no credentials, else None.
 
@@ -132,7 +143,7 @@ def rank_policy_passages(
     return [passage for _, _, passage in scored[:limit]]
 
 
-def store_metadata(raw: object) -> dict[str, Any]:
+def store_metadata(raw: object, *, max_chars: int = STORE_METADATA_MAX_CHARS) -> dict[str, Any]:
     """The part of a store's product metadata the model may read.
 
     Stores put data UCP doesn't model (customs estimates, landed cost, fit research) under
@@ -140,7 +151,7 @@ def store_metadata(raw: object) -> dict[str, Any]:
     internals stay out of the prompt. Values pass the tool-result rules: strings holding a URL
     are dropped (links go to the shopper in cards, never to the model), a `*_minor` amount must
     be an integer, and nesting is bounded. Keys are kept in order while the JSON stays within
-    STORE_METADATA_MAX_CHARS; one that would exceed it is dropped whole.
+    `max_chars`; one that would exceed it is dropped whole.
     """
     if not isinstance(raw, dict):
         return {}
@@ -153,7 +164,7 @@ def store_metadata(raw: object) -> dict[str, Any]:
         if clean is None:
             continue
         entry = len(_JSON.dump_json({key: clean})) + 1
-        if size + entry > STORE_METADATA_MAX_CHARS:
+        if size + entry > max_chars:
             continue
         out[key] = clean
         size += entry

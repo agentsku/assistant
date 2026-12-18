@@ -81,6 +81,7 @@ describe("Widget", () => {
 			storeDomain: "shop.example",
 			quantity: 1,
 		});
+		expect(transport.threads).toEqual(["thread-1"]);
 		expect(emit).toHaveBeenCalledWith("add_to_cart", expect.objectContaining({ product: card() }));
 	});
 

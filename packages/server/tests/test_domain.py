@@ -287,3 +287,45 @@ def test_store_metadata_is_bounded() -> None:
         deep = {"d": deep}
     assert store_metadata({"com.example.deep": deep}) == {}
     assert len(store_metadata({"com.example.s": "y" * 900})["com.example.s"]) == 500
+
+
+def test_a_thread_remembers_the_latest_products_once() -> None:
+    from agentsku_assistant.domain.models import MAX_SHOWN, ShownProduct, Thread
+
+    thread = Thread(id="t", tenant="pk_test_a")
+    thread.remember(ShownProduct(id=f"p{i}", store="shop.example", title="x") for i in range(14))
+    thread.remember([ShownProduct(id="p5", store="shop.example", title="again")])
+    assert len(thread.shown) == MAX_SHOWN
+    assert thread.shown[0].id == "p2"
+    assert thread.shown[-1] == ShownProduct(id="p5", store="shop.example", title="again")
+    assert [p.id for p in thread.shown].count("p5") == 1
+    assert Thread.model_validate({"id": "old", "tenant": "pk_test_a"}).shown == []
+
+
+def test_shown_products_name_other_stores() -> None:
+    from agentsku_assistant.domain.models import ShownProduct
+    from agentsku_assistant.domain.prompts import shown_products
+
+    assert shown_products([], "shop.example") is None
+    text = shown_products(
+        [
+            ShownProduct(id="p1", store="shop.example", title="Runner"),
+            ShownProduct(id="x1", store="partner.example", title="Kayano"),
+        ],
+        "shop.example",
+    )
+    assert text is not None
+    assert text.endswith("1. Runner (id p1); 2. Kayano (id x1, store partner.example)")
+
+
+def test_search_briefs_carry_short_store_metadata_only() -> None:
+    from pydantic import JsonValue
+
+    from agentsku_assistant.tools.catalog import BRIEF_METADATA_MAX_CHARS, product_brief
+
+    fit: dict[str, JsonValue] = {"verdict": "runs_small", "magnitude": "half_size"}
+    long: dict[str, JsonValue] = {"notes": ["x" * 400] * 5}
+    brief = product_brief(product(extensions={"dev.agentsku.fit": fit, "com.example.big": long}))
+    assert brief["store_metadata"] == {"dev.agentsku.fit": fit}
+    assert len(str(long)) > BRIEF_METADATA_MAX_CHARS
+    assert "store_metadata" not in product_brief(product())

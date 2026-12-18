@@ -19,13 +19,20 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 
 from .domain import keys
-from .domain.models import MerchantConfig, StoreCapabilities, Thread, Turn
+from .domain.models import MerchantConfig, ShownProduct, StoreCapabilities, Thread, Turn
 from .domain.policies import detect_locale
-from .domain.prompts import instructions
+from .domain.prompts import instructions, shown_products
 from .hooks import Hooks, TurnEnd, TurnStart
 from .middleware.tool_chain import guard_emit, hook_layer, tool_layers, wrap
 from .ports import AgentRuntime, RunInfo, ThreadStore, TurnLimitExceeded, Usage
-from .schemas import ChatRequest, DoneEvent, ErrorEvent, TextDeltaEvent, WireModel
+from .schemas import (
+    ChatRequest,
+    DoneEvent,
+    ErrorEvent,
+    ProductCardsEvent,
+    TextDeltaEvent,
+    WireModel,
+)
 from .tools.context import Ports, TurnContext
 from .tools.registry import ToolRegistry
 
@@ -92,13 +99,23 @@ class ChatService:
             capabilities=capabilities,
         )
         await self.hooks.before_turn(start)
+        memory = shown_products(thread.shown, merchant.store_domain)
+
+        def send(event: WireModel) -> None:
+            """Queue a tool's event, remembering the products it shows for later turns."""
+            if isinstance(event, ProductCardsEvent):
+                thread.remember(
+                    ShownProduct(id=p.id, store=p.store_domain, title=p.title) for p in event.items
+                )
+            queue.put_nowait(event)
+
         ctx = TurnContext(
             merchant=merchant,
             capabilities=capabilities,
             thread=thread,
             locale=locale,
             ports=self.ports,
-            emit=guard_emit(queue.put_nowait),
+            emit=guard_emit(send),
             consent_query=thread.pending_connected_search,
         )
         thread.pending_connected_search = None
@@ -118,7 +135,10 @@ class ChatService:
                     return
                 async for delta in self.runtime.stream(
                     instructions=instructions(
-                        merchant, locale, {t.name: t.instructions for t in tools}, start.context
+                        merchant,
+                        locale,
+                        {t.name: t.instructions for t in tools},
+                        [*([memory] if memory else []), *start.context],
                     ),
                     history=thread.window(self.max_history_turns),
                     message=request.message,

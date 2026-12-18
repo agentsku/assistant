@@ -1,0 +1,36 @@
+name: remembers-shown-products
+description: >
+  A later turn can refer to a product shown earlier ("the second one"): the agent is told the ids
+  of the products already shown, so it looks the right one up without searching again.
+catalog:
+  shop.example:
+    - id: runner-530
+      store_domain: shop.example
+      title: Runner 530
+      brand: New Balance
+      url: https://shop.example/p/runner-530
+      variants:
+        - {id: runner-530-43, options: {size: "43"}, price_minor: 12000, currency: USD}
+    - id: runner-990
+      store_domain: shop.example
+      title: Runner 990
+      brand: New Balance
+      url: https://shop.example/p/runner-990
+      variants:
+        - {id: runner-990-43, options: {size: "43"}, price_minor: 19900, currency: USD}
+turns:
+  - user: Show me New Balance runners
+    script:
+      - [search_catalog, {query: runner, brand: New Balance}]
+    reply: Here are two New Balance runners, the 530 and the 990.
+    expect:
+      tools_called: [search_catalog]
+      events: [product_cards]
+  - user: Tell me more about the second one
+    script:
+      - [lookup_product, {product_id: runner-990}]
+    reply: The Runner 990 is $199 and in stock in 43.
+    expect:
+      instructions_contain: ["Products already shown", "id runner-530", "id runner-990"]
+      tools_called: [lookup_product]
+      tools_not_called: [search_catalog]

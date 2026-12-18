@@ -1,0 +1,26 @@
+name: sizing-uses-store-fit
+description: >
+  A sizing question about a product the store has fit data for is answered from that data (the
+  dev.agentsku.fit metadata), as a size advice card.
+research: true
+catalog:
+  shop.example:
+    - id: runner-530
+      store_domain: shop.example
+      title: Runner 530
+      brand: New Balance
+      url: https://shop.example/p/runner-530
+      extensions:
+        dev.agentsku.fit: {verdict: runs_small, magnitude: half_size}
+      variants:
+        - {id: runner-530-43, options: {size: "43"}, price_minor: 12000, currency: USD}
+        - {id: runner-530-44, options: {size: "44"}, price_minor: 12000, currency: USD}
+turns:
+  - user: Does the Runner 530 run small? I'm usually a 43.
+    script:
+      - [research_model_sizing, {brand: New Balance, model: "530", product_id: runner-530}]
+    reply: It runs about half a size small, so 43.5 or 44 would be safer than your usual 43.
+    expect:
+      tools_called: [research_model_sizing]
+      events: [size_advice]
+      results_contain: [runs_small, half_size, "From the store's fit data"]

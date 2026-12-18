@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from ..domain.models import CatalogQuery, Product
 from ..ports import ToolSpec
 from ..schemas import ProductCard, ProductCardsEvent
-from .catalog import product_brief, run_search
+from .catalog import policies_brief, product_brief, run_search
 from .context import TurnContext
 from .registry import Tool
 
@@ -60,6 +60,7 @@ class SearchConnectedStores(Tool):
                 "stores_searched": len(ctx.merchant.connected_stores),
                 "stores_answered": sum(1 for batch in found if batch is not None),
                 "products": [product_brief(p) for p in products],
+                **({"store_policies": terms} if (terms := policies_brief(products)) else {}),
             }
 
         return ToolSpec(

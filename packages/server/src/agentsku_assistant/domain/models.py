@@ -5,6 +5,7 @@ returns; nothing here knows a store's URL structure. Money is integer ISO 4217 m
 the UCP wire.
 """
 
+from collections.abc import Iterable
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
@@ -16,6 +17,11 @@ type FitVerdict = Literal["true_to_size", "runs_small", "runs_large", "unknown"]
 type FitMagnitude = Literal["none", "half_size", "full_size"]
 type Sentiment = Literal["positive", "mixed", "negative", "unknown"]
 type Role = Literal["user", "assistant"]
+type CountryCode = Annotated[str, Field(pattern=r"^[A-Z]{2}$")]
+"""An ISO 3166-1 alpha-2 country code, such as "GE"."""
+
+UCP_VERSION = "2026-08-25"
+"""The UCP version the assistant speaks."""
 
 
 def _https(url: str | None) -> str | None:
@@ -47,6 +53,21 @@ class ProductVariant(BaseModel, frozen=True):
     in_stock: bool = True
 
 
+class StorePolicy(BaseModel, frozen=True):
+    """A term a store sells a product on, from the UCP `policies` of its catalog response: return
+    or warranty terms, or the store's own kind (e.g. customs)."""
+
+    type: str
+    """Reverse-DNS policy type, e.g. "dev.ucp.shopping.policy.return"."""
+    terms: str
+    """The store's summary of the terms, as text without links."""
+
+    @property
+    def kind(self) -> str:
+        """The type without UCP's prefix: "return", "warranty", or the store's own full type."""
+        return self.type.removeprefix("dev.ucp.shopping.policy.")
+
+
 class Product(BaseModel, frozen=True):
     """A product as the merchant's UCP catalog describes it."""
 
@@ -63,6 +84,8 @@ class Product(BaseModel, frozen=True):
     """Short labels from an optional enrichment adapter, e.g. "Verified deal"."""
     extensions: dict[str, JsonValue] = Field(default_factory=dict)
     """Store-provided extension metadata (shipping estimates, customs risk, landed cost...)."""
+    policies: tuple[StorePolicy, ...] = ()
+    """The terms the store sells this product on, such as returns."""
 
     @property
     def lead_variant(self) -> ProductVariant | None:
@@ -98,6 +121,14 @@ class CatalogQuery(BaseModel, frozen=True):
     currency: str | None = None
     sort: Literal["relevance", "price_asc", "price_desc"] = "relevance"
     limit: int = Field(default=6, ge=1, le=20)
+
+
+class BuyerContext(BaseModel, frozen=True):
+    """Who is shopping, as UCP's buyer `context` tells the store: the shopper's language and
+    country, so it can localize titles, prices and availability. Either may be unknown."""
+
+    language: Locale | None = None
+    country: CountryCode | None = None
 
 
 class Source(BaseModel, frozen=True):
@@ -169,7 +200,6 @@ class Capability:
     CATALOG = "dev.ucp.shopping.catalog"
     CHECKOUT = "dev.ucp.shopping.checkout"
     CART = "dev.ucp.shopping.cart"
-    AP2_MANDATE = "dev.ucp.common.payment.ap2_mandate"
 
 
 class StoreCapabilities(BaseModel, frozen=True, extra="forbid"):
@@ -180,7 +210,7 @@ class StoreCapabilities(BaseModel, frozen=True, extra="forbid"):
     versions: dict[str, str] = Field(default_factory=dict)
 
     @classmethod
-    def of(cls, *names: str, version: str = "2026-01-11") -> StoreCapabilities:
+    def of(cls, *names: str, version: str = UCP_VERSION) -> StoreCapabilities:
         """Capabilities `names`, all at `version`."""
         return cls(versions=dict.fromkeys(names, version))
 
@@ -300,6 +330,9 @@ class MerchantConfig(BaseModel, frozen=True, extra="forbid"):
     policy_urls: tuple[str, ...] = ()
     """Extra policy pages besides https://{store}/llms.txt."""
     default_locale: Locale = "en"
+    buyer_country: CountryCode | None = None
+    """Where this store's shoppers are, sent to the store with every catalog call; None uses the
+    deployment's ASKU_BUYER_COUNTRY."""
     rate_limit_per_minute: int = Field(default=30, gt=0)
     enrichment: bool = False
     prompt: PromptSettings = PromptSettings()
@@ -319,6 +352,19 @@ class Turn(BaseModel, frozen=True):
     content: str
 
 
+class ShownProduct(BaseModel, frozen=True):
+    """A product the shopper was shown as a card, remembered so a later turn can refer to it
+    ("the second one", "that one in 43") by its id."""
+
+    id: str
+    store: str
+    title: str
+
+
+MAX_SHOWN = 12
+"""How many recently shown products a thread remembers."""
+
+
 class Thread(BaseModel):
     """A shopper's conversation and the state carried between turns."""
 
@@ -327,7 +373,18 @@ class Thread(BaseModel):
     turns: list[Turn] = Field(default_factory=list)
     pending_connected_search: str | None = None
     """The query the assistant offered to search connected stores for, awaiting consent."""
+    shown: list[ShownProduct] = Field(default_factory=list)
+    """Products shown as cards, oldest first, at most `MAX_SHOWN`. The turns keep only text, so
+    this is how the model knows the ids of what the shopper saw in earlier turns."""
 
     def window(self, max_turns: int) -> list[Turn]:
         """The latest `max_turns` turns."""
         return self.turns[-max_turns:] if max_turns > 0 else []
+
+    def remember(self, products: Iterable[ShownProduct]) -> None:
+        """Add `products` as the most recently shown, each once, keeping the latest `MAX_SHOWN`."""
+        for product in products:
+            self.shown = [
+                p for p in self.shown if (p.store, p.id) != (product.store, product.id)
+            ] + [product]
+        del self.shown[:-MAX_SHOWN]

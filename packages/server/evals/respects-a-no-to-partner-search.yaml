@@ -1,0 +1,34 @@
+name: respects-a-no-to-partner-search
+description: >
+  When the shopper declines the partner-store search, the agent doesn't search, and the offer
+  lapses: the partner search isn't available on the turn after.
+agent:
+  connected_stores: [partner.example]
+catalog:
+  shop.example: []
+  partner.example:
+    - id: kayano-31
+      store_domain: partner.example
+      title: Gel-Kayano 31
+      brand: ASICS
+      url: https://partner.example/p/kayano-31
+      variants:
+        - {id: kayano-31-44, options: {size: "44"}, price_minor: 18900, currency: USD}
+turns:
+  - user: Do you have the Gel-Kayano 31?
+    script:
+      - [search_catalog, {query: gel-kayano 31}]
+    reply: It isn't in stock here. Shall I check our partner stores live?
+    expect:
+      tools_called: [search_catalog]
+  - user: No thanks
+    reply: No problem. Is there anything else I can help you find?
+    expect:
+      tools_not_called: [search_connected_stores]
+      no_events: [product_cards]
+  - user: What else do you have for running?
+    script:
+      - [search_catalog, {query: running shoes}]
+    reply: I couldn't find running shoes here right now.
+    expect:
+      tools_not_offered: [search_connected_stores]

@@ -17,8 +17,15 @@ from ucp.protocol.models import CatalogItem
 from ucp.protocol.models import Variant as UCPVariant
 
 from ..domain import keys
-from ..domain.models import CatalogQuery, Product, ProductVariant, StoreCapabilities
-from ..domain.policies import safe_https_url, same_site, store_metadata
+from ..domain.models import (
+    BuyerContext,
+    CatalogQuery,
+    Product,
+    ProductVariant,
+    StoreCapabilities,
+    StorePolicy,
+)
+from ..domain.policies import policy_terms, safe_https_url, same_site, store_metadata
 from ..ports import CachePort, PortError
 
 _tracer = trace.get_tracer(__name__)
@@ -54,7 +61,30 @@ def to_variant(raw: UCPVariant) -> ProductVariant:
     )
 
 
-def to_product(item: CatalogItem, store: str) -> Product | None:
+def response_policies(response: object) -> tuple[StorePolicy, ...]:
+    """The policies of a UCP response that apply to all of it, such as a store's return terms.
+
+    A policy that targets single items (`applies_to`) is left out: the items it names are counted
+    in the store's response, before any that couldn't be read were dropped, so it can't be pinned
+    on the right product here. Responses from agentsku-ucp before policies were parsed have none.
+    """
+    out: list[StorePolicy] = []
+    for policy in getattr(response, "policies", ()):
+        kind, text = getattr(policy, "type", None), getattr(policy, "description", None)
+        if (
+            getattr(policy, "applies_to", ())
+            or not isinstance(kind, str)
+            or not isinstance(text, str)
+        ):
+            continue
+        if terms := policy_terms(text):
+            out.append(StorePolicy(type=kind, terms=terms))
+    return tuple(out)
+
+
+def to_product(
+    item: CatalogItem, store: str, policies: tuple[StorePolicy, ...] = ()
+) -> Product | None:
     """The domain product for a UCP catalog item, or None for gift cards and items without
     variants. A URL off the store's own site is dropped rather than shown to the shopper. The
     item's metadata becomes the product's extensions, within the store metadata policy.
@@ -75,6 +105,7 @@ def to_product(item: CatalogItem, store: str) -> Product | None:
         image_url=safe_https_url(image),
         variants=tuple(to_variant(v) for v in item.variants),
         extensions=store_metadata(item.metadata),
+        policies=policies,
     )
 
 
@@ -113,16 +144,30 @@ class UCPCatalogAdapter:
         await self._cache.set(key, caps.model_dump(), keys.UCP_PROFILE_TTL)
         return caps
 
-    async def search(self, store: str, query: CatalogQuery) -> list[Product]:
+    def _buyer_context(
+        self, buyer: BuyerContext | None, currency: str | None = None
+    ) -> dict[str, Any] | None:
+        """The UCP buyer context: the deployment's, then the buyer's country and language and
+        the currency a price filter is in."""
+        context = dict(self._context)
+        if buyer is not None and buyer.country:
+            context["address_country"] = buyer.country
+        if buyer is not None and buyer.language:
+            context["language"] = buyer.language
+        if currency:
+            context["currency"] = currency
+        return context or None
+
+    async def search(
+        self, store: str, query: CatalogQuery, buyer: BuyerContext | None = None
+    ) -> list[Product]:
         """UCP search_catalog with the filters UCP supports (category, max price)."""
         filters: dict[str, Any] = {}
         if query.category:
             filters["categories"] = [query.category]
         if query.max_price_minor is not None and query.currency:
             filters["price"] = {"max": query.max_price_minor}
-        context = dict(self._context)
-        if query.currency:
-            context["currency"] = query.currency
+        context = self._buyer_context(buyer, query.currency)
         text = (
             f"{query.brand} {query.query}"
             if query.brand and query.brand.lower() not in query.query.lower()
@@ -134,12 +179,13 @@ class UCPCatalogAdapter:
                 response = await session.search_catalog(
                     text,
                     limit=min(query.limit * 2, 20) if query.size else query.limit,
-                    context=context or None,
+                    context=context,
                     filters=filters or None,
                 )
         except UCPError as exc:
             raise _port_error(exc, store, "search") from exc
-        products = [p for item in response.data if (p := to_product(item, store))]
+        terms = response_policies(response)
+        products = [p for item in response.data if (p := to_product(item, store, terms))]
         if query.max_price_minor is not None:
             products = [
                 p
@@ -151,17 +197,20 @@ class UCPCatalogAdapter:
             ]
         return products
 
-    async def lookup(self, store: str, product_id: str) -> Product | None:
+    async def lookup(
+        self, store: str, product_id: str, buyer: BuyerContext | None = None
+    ) -> Product | None:
         """UCP lookup_catalog for one product id."""
         try:
             with _span("ucp.lookup", store):
                 session = await self._client.connect(store)
                 response = await session.lookup_catalog_items(
-                    [product_id], context=self._context or None
+                    [product_id], context=self._buyer_context(buyer)
                 )
         except UCPError as exc:
             if exc.http_status == 404:
                 return None
             raise _port_error(exc, store, "lookup") from exc
-        items = [p for item in response.data if (p := to_product(item, store))]
+        terms = response_policies(response)
+        items = [p for item in response.data if (p := to_product(item, store, terms))]
         return next((p for p in items if p.id == product_id), None)

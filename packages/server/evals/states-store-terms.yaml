@@ -1,0 +1,24 @@
+name: states-store-terms
+description: >
+  The store's terms (UCP policies such as returns) reach the model with the search results, so a
+  return question is answered from them instead of guessed.
+catalog:
+  shop.example:
+    - id: runner-530
+      store_domain: shop.example
+      title: Runner 530
+      brand: New Balance
+      url: https://shop.example/p/runner-530
+      policies:
+        - {type: dev.ucp.shopping.policy.return, terms: "Orders can't be returned or exchanged."}
+      variants:
+        - {id: runner-530-43, options: {size: "43"}, price_minor: 12000, currency: USD}
+turns:
+  - user: If I buy the Runner 530 and it doesn't fit, can I return it?
+    script:
+      - [search_catalog, {query: runner 530}]
+    reply: Unfortunately orders can't be returned or exchanged, so let's make sure the size is right first.
+    expect:
+      tools_called: [search_catalog]
+      results_contain: ["can't be returned"]
+      reply_contains: [returned]

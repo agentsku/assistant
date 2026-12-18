@@ -13,7 +13,9 @@ export interface ChatInput {
  * playground swap in fakes. */
 export interface AssistantTransport {
 	chat(input: ChatInput, onEvent: (event: ServerEvent) => void, signal: AbortSignal): Promise<void>;
-	checkout(variant: VariantRef): Promise<string>;
+	/** Where to buy `variant`. `threadId` is the conversation, so the server adds to the basket it
+	 * opened for this shopper at the store rather than opening another. */
+	checkout(variant: VariantRef, threadId?: string | null): Promise<string>;
 	config(): Promise<PublicConfig | null>;
 }
 
@@ -79,11 +81,11 @@ export class HttpTransport implements AssistantTransport {
 		parser.end();
 	}
 
-	async checkout(variant: VariantRef): Promise<string> {
+	async checkout(variant: VariantRef, threadId?: string | null): Promise<string> {
 		const response = await this.fetchImpl(`${this.apiBase}/v1/checkout`, {
 			method: "POST",
 			headers: { "Content-Type": "application/json", [KEY_HEADER]: this.key },
-			body: JSON.stringify(variant),
+			body: JSON.stringify({ ...variant, threadId: threadId ?? undefined }),
 			credentials: "omit",
 		});
 		if (!response.ok) throw await failure(response);

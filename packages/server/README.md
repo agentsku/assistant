@@ -55,7 +55,7 @@ Read from `ASKU_*` variables, and from `.env` in the working directory during de
 | `ASKU_UCP_SIGNING_KEY_PEM` | none | EC P-256 or Ed25519 private key (PEM) for RFC 9421 request signatures; its public key is published in the profile. Stores built on agentsku-ucp reject unsigned agents. |
 | `ASKU_UCP_SIGNING_KID` | `asku-1` | Key id for the signing key. |
 | `ASKU_UCP_TIMEOUT_SECONDS` | `8.0` | Timeout for each UCP request. |
-| `ASKU_BUYER_COUNTRY` | none | ISO country code (e.g. `GE`) sent as the buyer context with UCP searches. |
+| `ASKU_BUYER_COUNTRY` | none | ISO country code (e.g. `GE`) sent as the buyer context with UCP catalog calls, for agents that set no `buyer_country`. |
 | `ASKU_TRUSTED_PROXY_HOPS` | `1` | Reverse proxies in front of the API; the client IP for rate limits is read from `X-Forwarded-For` past this many hops. `0` uses the socket address. |
 | `ASKU_CORS_MAX_AGE` | `600` | Seconds browsers may cache a CORS preflight. |
 | `ASKU_SSE_HEARTBEAT_SECONDS` | `15.0` | Idle seconds before an SSE keep-alive comment, so proxies don't cut long tool calls. |
@@ -87,6 +87,7 @@ unknown keys are errors, text is trimmed, and every URL must be https.
 | `support.label` / `support.url` | none | The human-support button (label at most 60 characters, https URL). Enables `request_human`. |
 | `policy_urls` | `[]` | Policy pages on the store's site read besides `/llms.txt`. |
 | `default_locale` | `en` | Reply language when the shopper's isn't detected (Georgian script switches to `ka`). |
+| `buyer_country` | `ASKU_BUYER_COUNTRY` | ISO country code (e.g. `GE`) of this store's shoppers, sent to the store with every catalog call together with the reply language. |
 | `rate_limit_per_minute` | `30` | Chat messages per key and client IP per minute. |
 | `enrichment` | `false` | Run products through the enrichment port, when one is configured. |
 | `extends` | `_defaults` | Base file (stem) to merge under this one. |
@@ -222,8 +223,11 @@ flowchart LR
     applies -- yes --> bind["bind(ctx) + agent's<br/>description and rule"]
 ```
 
-Checkout strategies declare `requires` the same way: `ucp_checkout` needs
-`dev.ucp.shopping.checkout`, `url_redirect` nothing.
+Checkout strategies declare `requires` the same way and are tried in order: `ucp_cart` needs
+`dev.ucp.shopping.cart`, `ucp_checkout` needs `dev.ucp.shopping.checkout`, `url_redirect` nothing.
+The cart and checkout strategies keep one basket per shopper (tenant and thread, which the widget
+sends) and store: adding a product adds it to the open cart or checkout instead of opening another,
+and a basket the store has closed is replaced.
 
 ```mermaid
 flowchart LR

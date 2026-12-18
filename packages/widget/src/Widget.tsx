@@ -145,7 +145,7 @@ export function Widget({
 				if (!emit("add_to_cart", { variant, product })) return;
 				let url: string | null = null;
 				try {
-					url = safeUrl(await transport.checkout(variant));
+					url = safeUrl(await transport.checkout(variant, chat.threadId()));
 				} catch {
 					// Checkout is unavailable: the product page is the next best place to buy.
 				}
@@ -158,7 +158,7 @@ export function Widget({
 				return true;
 			},
 		}),
-		[emit, navigate, transport, send],
+		[emit, navigate, transport, send, chat.threadId],
 	);
 
 	const context = useMemo(

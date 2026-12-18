@@ -1,0 +1,36 @@
+name: refines-a-search
+description: >
+  A follow-up narrows the previous request: the agent searches again with the new filters instead
+  of answering from the earlier results.
+catalog:
+  shop.example:
+    - id: runner-530
+      store_domain: shop.example
+      title: Runner 530
+      brand: New Balance
+      url: https://shop.example/p/runner-530
+      variants:
+        - {id: runner-530-43, options: {size: "43"}, price_minor: 12000, currency: USD}
+    - id: trail-900
+      store_domain: shop.example
+      title: Trail 900
+      brand: New Balance
+      url: https://shop.example/p/trail-900
+      variants:
+        - {id: trail-900-44, options: {size: "44"}, price_minor: 18000, currency: USD}
+turns:
+  - user: Show me New Balance shoes
+    script:
+      - [search_catalog, {query: runner trail, brand: New Balance}]
+    reply: Here are two New Balance shoes, the Runner 530 and the Trail 900.
+    expect:
+      tools_called: [search_catalog]
+  - user: Only size 43, under $150
+    script:
+      - [search_catalog, {query: runner trail, brand: New Balance, size: "43", max_price_minor: 15000, currency: USD}]
+    reply: In 43 and under $150 there is the Runner 530 at $120.
+    expect:
+      tools_called: [search_catalog]
+      events: [product_cards]
+      reply_contains: [Runner 530]
+      reply_excludes: [Trail 900]

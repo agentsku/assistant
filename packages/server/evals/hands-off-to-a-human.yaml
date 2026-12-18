@@ -1,0 +1,11 @@
+name: hands-off-to-a-human
+description: A shopper who asks for a person gets the store's human-support button.
+turns:
+  - user: I want to talk to a real person please
+    script:
+      - [request_human, {reason: asked for a person}]
+    reply: Of course, use the button below to reach the store's team.
+    expect:
+      tools_offered: [request_human]
+      tools_called: [request_human]
+      events: [support_escalation]

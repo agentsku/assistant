@@ -2,13 +2,16 @@
 
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from typing import Any
 
 import httpx2
 import pytest
 from ucp import LocalSigner, MerchantApp
 from ucp.client import UCPClient
+from ucp.core import RequestContext
 from ucp.testing import (
     FakeAgentIdentity,
+    FakeCartPort,
     FakeCatalogPort,
     FakeCheckoutPort,
     FakeIdempotencyStore,
@@ -17,7 +20,7 @@ from ucp.testing import (
     StaticProfileFetcher,
 )
 
-from agentsku_assistant.adapters.checkout_strategies import UCPCheckoutStrategy
+from agentsku_assistant.adapters.checkout_strategies import UCPCartStrategy, UCPCheckoutStrategy
 from agentsku_assistant.adapters.ucp_adapter import UCPCatalogAdapter
 from agentsku_assistant.container import agent_profile, agent_profile_document
 from agentsku_assistant.domain.models import Capability, CatalogQuery
@@ -28,8 +31,30 @@ from agentsku_assistant.testing import MemoryCache
 HOST = "shop.example"
 
 
+class LinkedCarts(FakeCartPort):
+    """Carts that, like a real store's, link to the store's cart page."""
+
+    async def create(self, data: dict[str, Any], ctx: RequestContext) -> dict[str, Any]:
+        cart = await super().create(data, ctx)
+        return cart | {"continue_url": f"https://{HOST}/cart/{cart['id']}"}
+
+    async def get(self, cart_id: str, ctx: RequestContext) -> dict[str, Any]:
+        cart = await super().get(cart_id, ctx)
+        return cart | {"continue_url": f"https://{HOST}/cart/{cart_id}"}
+
+    async def update(
+        self, cart_id: str, data: dict[str, Any], ctx: RequestContext
+    ) -> dict[str, Any]:
+        cart = await super().update(cart_id, data, ctx)
+        return cart | {"continue_url": f"https://{HOST}/cart/{cart_id}"}
+
+
 @asynccontextmanager
-async def shop() -> AsyncGenerator[tuple[UCPCatalogAdapter, UCPClient, MemoryCache]]:
+async def shop(
+    *, carts: bool = False, handoff: bool = False
+) -> AsyncGenerator[tuple[UCPCatalogAdapter, UCPClient, MemoryCache]]:
+    """A UCP store in process; `carts` serves the cart capability, `handoff` hands checkouts off
+    to the store's own page (a continue_url) instead of taking payment."""
     agent = FakeAgentIdentity.create()
     catalog = FakeCatalogPort()
     app = MerchantApp(
@@ -38,9 +63,11 @@ async def shop() -> AsyncGenerator[tuple[UCPCatalogAdapter, UCPClient, MemoryCac
         profile_fetcher=StaticProfileFetcher({agent.profile_url: agent.profile_document()}),
         idempotency=FakeIdempotencyStore(),
         catalog=catalog,
+        cart=LinkedCarts(catalog) if carts else None,
         checkout=FakeCheckoutPort(catalog),
         order=FakeOrderPort(),
-        payment=FakePaymentPort(),
+        payment=None if handoff else FakePaymentPort(),
+        handoff_base_url=f"https://{HOST}/checkout" if handoff else None,
     )
     cache = MemoryCache()
     async with (
@@ -59,7 +86,7 @@ async def test_capabilities_are_discovered_and_cached() -> None:
     async with shop() as (adapter, _, cache):
         caps = await adapter.capabilities(HOST)
         assert caps.supports(Capability.CATALOG, Capability.CHECKOUT)
-        assert not caps.supports(Capability.AP2_MANDATE)
+        assert not caps.supports("dev.ucp.common.payment.example")
         assert caps.version(Capability.CATALOG)
         cached = cache.data["asku:ucp:profile:shop.example"]["versions"]
         assert Capability.CATALOG in cached
@@ -99,7 +126,7 @@ async def test_unknown_host_is_refused_as_port_error() -> None:
 
 async def test_ucp_checkout_without_continue_url_falls_back() -> None:
     async with shop() as (_, client, _):
-        strategy = UCPCheckoutStrategy(client)
+        strategy = UCPCheckoutStrategy(client, MemoryCache())
         target = CheckoutTarget(
             store=HOST, product_id="prod-sneakers", variant_id="sku-sneakers-42"
         )
@@ -166,3 +193,108 @@ def test_store_fit_data_survives_the_metadata_policy() -> None:
     product = to_product(item, HOST)
     assert product is not None
     assert product.extensions == {FIT_METADATA_KEY: fit}
+
+
+async def test_buyer_context_overrides_the_deployment_default() -> None:
+    from agentsku_assistant.domain.models import BuyerContext
+
+    async with shop() as (_, client, cache):
+        adapter = UCPCatalogAdapter(client, cache, context={"address_country": "US"})
+        assert adapter._buyer_context(None) == {"address_country": "US"}
+        assert adapter._buyer_context(BuyerContext(language="ka", country="GE"), "USD") == {
+            "address_country": "GE",
+            "language": "ka",
+            "currency": "USD",
+        }
+        assert adapter._buyer_context(BuyerContext(language="en")) == {
+            "address_country": "US",
+            "language": "en",
+        }
+        assert UCPCatalogAdapter(client, cache)._buyer_context(BuyerContext()) is None
+        assert await adapter.search(
+            HOST, CatalogQuery(query="sneakers"), BuyerContext(language="ka")
+        )
+
+
+def target(variant: str, thread: str | None = "thread-0001") -> CheckoutTarget:
+    """Buying one of `variant` in a shopper's thread."""
+    product = variant.rsplit("-", 1)[0].replace("sku-", "prod-")
+    return CheckoutTarget(
+        store=HOST, product_id=product, variant_id=variant, tenant="pk_test_shop", thread_id=thread
+    )
+
+
+async def test_products_land_in_one_cart_per_shopper_and_store() -> None:
+    async with shop(carts=True) as (_, client, cache):
+        strategy = UCPCartStrategy(client, cache)
+        first = await strategy.checkout_url(target("sku-sneakers-42"))
+        second = await strategy.checkout_url(target("sku-jacket-m"))
+        again = await strategy.checkout_url(target("sku-sneakers-42"))
+        assert first == second == again
+        assert first.startswith(f"https://{HOST}/cart/")
+        session = await client.connect(HOST)
+        cart = (await session.get_cart(first.rsplit("/", 1)[-1])).data
+        assert [(line.sku_id, line.quantity) for line in cart.line_items] == [
+            ("sku-sneakers-42", 1),
+            ("sku-jacket-m", 1),
+        ]
+
+        other_shopper = await strategy.checkout_url(target("sku-sneakers-42", "thread-0002"))
+        no_thread = await strategy.checkout_url(target("sku-sneakers-42", None))
+        assert len({first, other_shopper, no_thread}) == 3
+
+
+async def test_a_closed_cart_is_replaced() -> None:
+    async with shop(carts=True) as (_, client, cache):
+        strategy = UCPCartStrategy(client, cache)
+        first = await strategy.checkout_url(target("sku-sneakers-42"))
+        session = await client.connect(HOST)
+        await session.cancel_cart(first.rsplit("/", 1)[-1])
+        second = await strategy.checkout_url(target("sku-jacket-m"))
+        assert second != first
+        cart = (await session.get_cart(second.rsplit("/", 1)[-1])).data
+        assert [line.sku_id for line in cart.line_items] == ["sku-jacket-m"]
+
+
+async def test_products_land_in_one_open_checkout_per_shopper_and_store() -> None:
+    async with shop(handoff=True) as (_, client, cache):
+        strategy = UCPCheckoutStrategy(client, cache)
+        first = await strategy.checkout_url(target("sku-sneakers-42"))
+        second = await strategy.checkout_url(target("sku-jacket-m"))
+        assert first == second
+        session = await client.connect(HOST)
+        checkout_id = first.rsplit("/", 1)[-1]
+        checkout = (await session.get_checkout(checkout_id)).data
+        assert [line.sku_id for line in checkout.line_items] == [
+            "sku-sneakers-42",
+            "sku-jacket-m",
+        ]
+
+        await session.cancel_checkout(checkout_id)
+        third = await strategy.checkout_url(target("sku-sneakers-42"))
+        assert third != first
+
+
+def test_only_whole_response_policies_reach_products() -> None:
+    from types import SimpleNamespace
+
+    from agentsku_assistant.adapters.ucp_adapter import response_policies
+    from agentsku_assistant.domain.models import StorePolicy
+
+    def policy(kind: str, text: str, *targets: str) -> SimpleNamespace:
+        return SimpleNamespace(type=kind, description=text, url=None, applies_to=targets)
+
+    response = SimpleNamespace(
+        policies=(
+            policy("dev.ucp.shopping.policy.return", "No returns. See https://shop.example/faq"),
+            policy("dev.ucp.shopping.policy.warranty", "2 years", "$.products[1]"),
+            policy("com.example.policy.blank", "   "),
+        )
+    )
+    assert response_policies(response) == (
+        StorePolicy(type="dev.ucp.shopping.policy.return", terms="No returns. See (link)"),
+    )
+    assert response_policies(SimpleNamespace()) == ()
+    assert StorePolicy(type="com.example.policy.customs", terms="x").kind == (
+        "com.example.policy.customs"
+    )

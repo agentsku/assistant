@@ -15,7 +15,11 @@ from ucp.client import CircuitBreaker, UCPClient, make_guarded_client
 from ucp.protocol.discovery import AgentProfile
 from ucp.protocol.versions import DEFAULT_UCP_VERSION
 
-from .adapters.checkout_strategies import UCPCheckoutStrategy, URLRedirectStrategy
+from .adapters.checkout_strategies import (
+    UCPCartStrategy,
+    UCPCheckoutStrategy,
+    URLRedirectStrategy,
+)
 from .adapters.gemini_adapter import GeminiResearchAdapter, gemini_client
 from .adapters.pydantic_ai_runtime import PydanticAIRuntime
 from .adapters.redis_adapter import RedisCache, RedisRateLimiter, RedisThreadStore
@@ -173,7 +177,11 @@ async def build(settings: Settings, stack: AsyncExitStack) -> Container:
         chat=chat,
         checkout=CheckoutService(
             catalog=catalog,
-            strategies=[UCPCheckoutStrategy(ucp), URLRedirectStrategy(catalog)],
+            strategies=[
+                UCPCartStrategy(ucp, cache),
+                UCPCheckoutStrategy(ucp, cache),
+                URLRedirectStrategy(catalog),
+            ],
             hooks=ext.hooks,
         ),
         agent_profile=agent_profile_document(profile, signer),
