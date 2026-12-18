@@ -69,6 +69,8 @@ describe("embed", () => {
 		const opened = vi.fn();
 		api.on("open", opened);
 		api.open();
+		api.setContext({ productId: "runner-530" });
+		expect(api._q.map(([method]) => method)).toEqual(["open", "setContext"]);
 		window.AgentSKU = api;
 
 		const { start } = await import("../src/embed");
@@ -77,6 +79,7 @@ describe("embed", () => {
 		const shadow = () => element.surface;
 
 		await vi.waitFor(() => expect(api._ready).toBe(true));
+		expect(api._q).toEqual([]);
 		expect(document.querySelector("agentsku-launcher")).toBeNull();
 		expect(shadow()?.querySelector('[role="dialog"]')).toBeTruthy();
 		expect(shadow()?.textContent).toContain("Remote Shop");

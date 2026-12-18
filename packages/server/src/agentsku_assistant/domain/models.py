@@ -138,6 +138,43 @@ class CatalogQuery(BaseModel, frozen=True):
     """Where to continue a previous search: the store's cursor for its next page."""
 
 
+class CartLine(BaseModel, frozen=True):
+    """One product variant in a store cart."""
+
+    variant_id: str
+    title: str = ""
+    quantity: int = Field(ge=1)
+    unit_price_minor: int | None = Field(default=None, ge=0)
+    currency: str | None = None
+
+
+class Cart(BaseModel, frozen=True):
+    """A shopper's cart at a store, as the store prices it."""
+
+    id: str
+    store: str
+    lines: tuple[CartLine, ...] = ()
+    subtotal_minor: int | None = Field(default=None, ge=0)
+    total_minor: int | None = Field(default=None, ge=0)
+    currency: str | None = None
+    continue_url: str | None = None
+    """The store's page for the cart, where checkout continues."""
+
+
+type PageId = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_.:/-]{1,256}$")]
+"""A product or variant id as a host page passes it: id characters only, so it can't carry text
+into the prompt."""
+
+
+class PageContext(BaseModel, frozen=True):
+    """What the shopper is looking at on the host page, as it told the widget (setContext)."""
+
+    product_id: PageId | None = None
+    variant_id: PageId | None = None
+    store_domain: Annotated[str, Field(max_length=253, pattern=r"^[a-z0-9.-]+$")] | None = None
+    """The product's store; None means the tenant's own store."""
+
+
 class StoreAnswer(BaseModel, frozen=True):
     """A store's own answer to a question (UCP Ask), and the conversation to continue it in."""
 

@@ -109,6 +109,48 @@ describe("Widget", () => {
 		expect(navigate).toHaveBeenCalledWith("https://shop.example/p/p1");
 	});
 
+	it("sends the page the shopper is on with each message", async () => {
+		const { transport, ref } = setup();
+		act(() => ref.current?.setContext({ productId: "runner-530", variantId: "runner-530-43" }));
+		await ask("does this run small?");
+		expect(transport.inputs[0]?.page).toEqual({
+			productId: "runner-530",
+			variantId: "runner-530-43",
+		});
+	});
+
+	it("shows the cart with its total and a checkout link", async () => {
+		const transport = new FakeTransport([
+			{
+				type: "cart",
+				storeDomain: "shop.example",
+				lines: [
+					{
+						variantId: "p1-43",
+						title: "Runner 530 / 43",
+						quantity: 2,
+						unitPrice: 12000,
+						currency: "USD",
+					},
+				],
+				subtotal: 24000,
+				total: 24000,
+				currency: "USD",
+				checkoutUrl: "https://shop.example/cart/1",
+			},
+			{ type: "done", threadId: "t", usage: {} },
+		]);
+		setup(transport);
+		fireEvent.change(screen.getByRole("textbox"), { target: { value: "cart?" } });
+		fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" });
+		expect(await screen.findByText("Your cart")).toBeTruthy();
+		expect(screen.getByText("2 × $120.00")).toBeTruthy();
+		expect(screen.getByText("$240.00")).toBeTruthy();
+		expect(screen.getByRole("link", { name: "Check out" }).getAttribute("href")).toBe(
+			"https://shop.example/cart/1",
+		);
+	});
+
 	it("labels a product that ships later", async () => {
 		const transport = new FakeTransport([
 			{ type: "product_cards", items: [card({ availability: "preorder", badges: ["New"] })] },

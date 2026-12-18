@@ -18,6 +18,7 @@ from ucp.protocol.discovery import DEFAULT_AGENT_CAPABILITIES, AgentProfile
 from ucp.protocol.versions import DEFAULT_UCP_VERSION
 
 from .adapters.ask_adapter import UCPAskAdapter
+from .adapters.cart_adapter import UCPCartAdapter
 from .adapters.checkout_strategies import (
     UCPCartStrategy,
     UCPCheckoutStrategy,
@@ -176,6 +177,7 @@ async def build(settings: Settings, stack: AsyncExitStack) -> Container:
                 cache=cache,
                 research=research,
                 support=support,
+                cart=UCPCartAdapter(ucp, cache),
                 ask=UCPAskAdapter(ucp),
             ),
             threads=RedisThreadStore(redis),

@@ -17,6 +17,7 @@ from agentsku_assistant.schemas import CardEvent, TextDeltaEvent, WireModel
 from agentsku_assistant.testing import (
     ContractViolation,
     FakeAsk,
+    FakeCarts,
     FakeCatalog,
     FakeResearch,
     FakeSupport,
@@ -47,6 +48,13 @@ CASES: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {
     ),
     "get_support_answer": ({"support": FakeSupport()}, {"question": "shipping to Georgia"}),
     "request_human": ({}, {}),
+    "manage_cart": (
+        {
+            "cart": FakeCarts(),
+            "capabilities": StoreCapabilities.of(Capability.CATALOG, Capability.CART),
+        },
+        {"action": "add", "variant_id": "p1-43"},
+    ),
     "ask_store": (
         {
             "ask": FakeAsk(),

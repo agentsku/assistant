@@ -9,7 +9,7 @@ code by `policies`, the tool chain and the wire schemas, not trusted to the mode
 
 from collections.abc import Mapping, Sequence
 
-from .models import MerchantConfig, ShownProduct
+from .models import MerchantConfig, PageContext, ShownProduct
 
 _LANGUAGES = {"en": "English", "ka": "Georgian"}
 
@@ -80,4 +80,23 @@ def shown_products(shown: Sequence[ShownProduct], store_domain: str) -> str | No
     return (
         "Products already shown to the shopper, most recent last; when they refer to one, use"
         " its id: " + "; ".join(lines)
+    )
+
+
+def viewing(page: PageContext | None, merchant: MerchantConfig) -> str | None:
+    """What the shopper is looking at, for a turn that says "this" or "it", or None when the page
+    named no product or one of a store this agent may not read."""
+    if page is None or page.product_id is None:
+        return None
+    store = page.store_domain or merchant.store_domain
+    if store not in {merchant.store_domain, *merchant.connected_stores}:
+        return None
+    what = f"product id {page.product_id}"
+    if page.variant_id:
+        what += f" (variant id {page.variant_id})"
+    if store != merchant.store_domain:
+        what += f" of store {store}"
+    return (
+        f"The shopper is looking at {what}. When they say this, it or this one, they mean it:"
+        " look it up with lookup_product before answering about it."
     )

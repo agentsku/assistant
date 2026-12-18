@@ -18,6 +18,7 @@ from .evals import (
 from .fakes import (
     CountingLimiter,
     FakeAsk,
+    FakeCarts,
     FakeCatalog,
     FakeResearch,
     FakeSupport,
@@ -35,6 +36,7 @@ __all__ = [
     "EvalTurn",
     "Expect",
     "FakeAsk",
+    "FakeCarts",
     "FakeCatalog",
     "FakeResearch",
     "FakeSupport",

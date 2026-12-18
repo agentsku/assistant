@@ -18,7 +18,7 @@ import { useMediaQuery } from "./components/useMediaQuery";
 import { safeUrl, type WidgetConfig } from "./config";
 import { type CardActions, WidgetContext } from "./context";
 import { strings, uiLanguage } from "./i18n";
-import type { CardAction, CardOf, ProductCard, VariantRef } from "./protocol";
+import type { CardAction, CardOf, PageContext, ProductCard, VariantRef } from "./protocol";
 import { useChat } from "./state/useChat";
 
 /** Events the widget reports to its host (as `asku:*` DOM CustomEvents and `AgentSKU.on`). */
@@ -41,6 +41,8 @@ export interface WidgetController {
 	toggle(): void;
 	send(text: string): void;
 	reset(): void;
+	/** What the shopper is looking at, sent with every message after; null clears it. */
+	setContext(context: PageContext | null): void;
 }
 
 export interface WidgetProps {
@@ -66,7 +68,16 @@ export function Widget({
 }: WidgetProps) {
 	const language = uiLanguage(config.locale);
 	const t = strings(language);
-	const chat = useChat(transport, `asku:${config.key}:${config.store}`, language, t.error);
+	// The host page's context: read when a message is sent, so setting it never re-renders.
+	const page = useRef<PageContext | null>(null);
+	const readPage = useCallback(() => page.current, []);
+	const chat = useChat(
+		transport,
+		`asku:${config.key}:${config.store}`,
+		language,
+		t.error,
+		readPage,
+	);
 	const [open, setOpen] = useState(defaultOpen);
 	const mobile = useMediaQuery("(max-width: 767px)");
 	const launcher = useRef<HTMLButtonElement>(null);
@@ -108,6 +119,9 @@ export function Widget({
 				send(text);
 			},
 			reset: chat.reset,
+			setContext: (context: PageContext | null) => {
+				page.current = context;
+			},
 		}),
 		[send, setOpenAndEmit, chat.reset],
 	);
