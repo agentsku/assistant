@@ -21,6 +21,7 @@ for the model, which tests the tools, prompts and guarantees deterministically i
 own choices; that is how prompt and tool changes are evaluated before they ship.
 """
 
+import json
 import re
 from collections.abc import AsyncIterator, Callable, Iterable, Sequence
 from dataclasses import dataclass, field
@@ -65,6 +66,9 @@ class Expect(BaseModel, extra="forbid"):
     tools_not_called: list[str] = Field(default_factory=list)
     instructions_contain: list[str] = Field(default_factory=list)
     """Text the system prompt must include this turn."""
+    results_contain: list[str] = Field(default_factory=list)
+    """Text some tool result must include this turn: what the model was told, e.g. a store's
+    return terms."""
     events: list[str] = Field(default_factory=list)
     """Event types that must have been sent, e.g. product_cards or card."""
     no_events: list[str] = Field(default_factory=list)
@@ -241,6 +245,10 @@ def check(expect: Expect, result: TurnResult, said: Sequence[str]) -> list[str]:
         if t not in called
     ]
     failures += [f"{t} was called" for t in expect.tools_not_called if t in called]
+    results = " ".join(json.dumps(c.result, default=str) for c in result.tool_calls).lower()
+    failures += [
+        f"no tool result contains {s!r}" for s in expect.results_contain if s.lower() not in results
+    ]
     failures += [f"no {e} event" for e in expect.events if e not in sent]
     failures += [f"a {e} event was sent" for e in expect.no_events if e in sent]
     failures += [f"reply lacks {s!r}" for s in expect.reply_contains if s.lower() not in reply]

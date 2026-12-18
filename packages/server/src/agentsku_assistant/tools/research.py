@@ -136,7 +136,9 @@ class ResearchModelSizing(Tool):
         if not args.product_id or not ctx.capabilities.supports(Capability.CATALOG):
             return None
         try:
-            product = await ctx.ports.catalog.lookup(ctx.merchant.store_domain, args.product_id)
+            product = await ctx.ports.catalog.lookup(
+                ctx.merchant.store_domain, args.product_id, ctx.buyer
+            )
         except PortError as exc:
             log.warning("store fit lookup failed; researching instead: %s", exc)
             return None

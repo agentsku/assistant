@@ -74,7 +74,7 @@ sequenceDiagram
   schema, served by `/v1/config`.
 - [ ] **M3 — First launch**: run as a container next to a UCP storefront and test with real
   shoppers; then decide on the standalone SaaS (dashboard, hosting).
-- [ ] **M4 — AP2 & SaaS dashboard** (v2+)
+- [ ] **M4 — SaaS dashboard** (v2+)
 
 ## Quick start
 

@@ -53,7 +53,10 @@ export class FakeTransport implements AssistantTransport {
 		}
 	}
 
-	async checkout(variant: VariantRef) {
+	threads: (string | null | undefined)[] = [];
+
+	async checkout(variant: VariantRef, threadId?: string | null) {
+		this.threads.push(threadId);
 		this.checkouts.push(variant);
 		return `https://shop.example/checkout/${variant.variantId}`;
 	}

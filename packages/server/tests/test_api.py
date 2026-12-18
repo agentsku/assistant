@@ -5,6 +5,7 @@ from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack
 from datetime import timedelta
 from pathlib import Path
+from typing import ClassVar
 
 import httpx2
 import pytest
@@ -36,11 +37,14 @@ KEY = {"X-AgentSKU-Key": "pk_test_shop"}
 class LinkStrategy:
     name = "url_redirect"
     requires: frozenset[str] = frozenset()
+    seen: ClassVar[list[CheckoutTarget]] = []
+    """Every target any instance was asked for, across the test's app."""
 
     def __init__(self, fail: bool = False) -> None:
         self.fail = fail
 
     async def checkout_url(self, target: CheckoutTarget) -> str:
+        LinkStrategy.seen.append(target)
         if self.fail:
             raise PortError("nope", retryable=False)
         return f"https://{target.store}/p/{target.product_id}?variant={target.variant_id}"
@@ -243,6 +247,20 @@ async def test_checkout_handoff(client: httpx2.AsyncClient) -> None:
         "url": "https://shop.example/p/p1?variant=p1-43",
         "strategy": "url_redirect",
     }
+
+    LinkStrategy.seen.clear()
+    response = await client.post(
+        "/v1/checkout", json=body | {"threadId": "thread-0001"}, headers=KEY | {"Origin": ORIGIN}
+    )
+    assert response.status_code == 200
+    assert (LinkStrategy.seen[-1].tenant, LinkStrategy.seen[-1].thread_id) == (
+        KEY["X-AgentSKU-Key"],
+        "thread-0001",
+    )
+    response = await client.post(
+        "/v1/checkout", json=body | {"threadId": "../x"}, headers=KEY | {"Origin": ORIGIN}
+    )
+    assert response.status_code == 422
 
     foreign = body | {"storeDomain": "evil.example"}
     response = await client.post("/v1/checkout", json=foreign, headers=KEY | {"Origin": ORIGIN})

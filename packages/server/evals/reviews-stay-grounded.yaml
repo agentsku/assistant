@@ -1,0 +1,14 @@
+name: reviews-stay-grounded
+description: >
+  Review questions are answered from grounded research with sources, shown as a review card, and
+  the reply quotes no review count the research didn't return.
+research: true
+turns:
+  - user: What do people say about the New Balance 530?
+    script:
+      - [research_reviews, {brand: New Balance, model: "530"}]
+    reply: Buyers mostly like it for comfort; some say the sole wears quickly.
+    expect:
+      tools_called: [research_reviews]
+      events: [review_summary]
+      reply_excludes: [reviews on]

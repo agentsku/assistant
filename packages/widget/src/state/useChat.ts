@@ -88,5 +88,8 @@ export function useChat(
 		saveState(sessionStore(), storageKey, EMPTY);
 	}, [storageKey]);
 
-	return { state, send, stop, retry, reset };
+	/** The conversation's id once the server named one; stable, so callbacks needn't change. */
+	const threadId = useCallback(() => stateRef.current.threadId, []);
+
+	return { state, send, stop, retry, reset, threadId };
 }

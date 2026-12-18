@@ -3,7 +3,7 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from ..domain.models import MerchantConfig, StoreCapabilities, Thread
+from ..domain.models import BuyerContext, MerchantConfig, StoreCapabilities, Thread
 from ..ports import CachePort, CatalogPort, EnrichmentPort, ResearchPort, SupportPort
 from ..schemas import WireModel
 
@@ -36,3 +36,8 @@ class TurnContext:
     ports: Ports
     emit: Emit
     consent_query: str | None = None
+
+    @property
+    def buyer(self) -> BuyerContext:
+        """The shopper as stores should see them: this turn's language and the tenant's country."""
+        return BuyerContext(language=self.locale, country=self.merchant.buyer_country)

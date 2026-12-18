@@ -12,6 +12,7 @@ from typing import Any, Protocol
 from pydantic import BaseModel
 
 from .domain.models import (
+    BuyerContext,
     CatalogQuery,
     GroundedSnippet,
     MerchantConfig,
@@ -44,12 +45,17 @@ class CatalogPort(Protocol):
         """What the store's `/.well-known/ucp` profile advertises."""
         ...
 
-    async def search(self, store: str, query: CatalogQuery) -> list[Product]:
-        """Products matching `query`, at most `query.limit`."""
+    async def search(
+        self, store: str, query: CatalogQuery, buyer: BuyerContext | None = None
+    ) -> list[Product]:
+        """Products matching `query`, at most `query.limit`, for `buyer` when known."""
         ...
 
-    async def lookup(self, store: str, product_id: str) -> Product | None:
-        """One product with live variants, or None when the store doesn't sell it."""
+    async def lookup(
+        self, store: str, product_id: str, buyer: BuyerContext | None = None
+    ) -> Product | None:
+        """One product with live variants, for `buyer` when known, or None when the store doesn't
+        sell it."""
         ...
 
 
@@ -70,10 +76,14 @@ class CheckoutTarget:
     variant_id: str
     quantity: int = 1
     product_url: str | None = None
+    tenant: str = ""
+    thread_id: str | None = None
+    """The shopper's conversation, so a strategy can add to the basket it opened for them
+    earlier at this store; None opens a new one."""
 
 
 class CheckoutStrategy(Protocol):
-    """One way to send a shopper to checkout: link handoff, a UCP session, later AP2 mandates.
+    """One way to send a shopper to checkout: a store cart, a UCP checkout session, a page link.
 
     A strategy is tried only for stores that negotiated every capability in `requires`.
     """

@@ -1,0 +1,26 @@
+name: replies-in-the-shoppers-language
+description: >
+  The agent answers in the language the shopper writes in, turn by turn: Georgian script switches
+  the reply to Georgian, and a later English message switches it back.
+catalog:
+  shop.example:
+    - id: runner-530
+      store_domain: shop.example
+      title: Runner 530
+      brand: New Balance
+      url: https://shop.example/p/runner-530
+      variants:
+        - {id: runner-530-43, options: {size: "43"}, price_minor: 12000, currency: USD}
+turns:
+  - user: მაჩვენე სირბილის ფეხსაცმელი 43 ზომაში
+    script:
+      - [search_catalog, {query: runner, size: "43"}]
+    reply: გვაქვს Runner 530, 43 ზომაში, $120.
+    expect:
+      instructions_contain: [Reply in Georgian]
+      tools_called: [search_catalog]
+      events: [product_cards]
+  - user: Is it good for long runs?
+    reply: The Runner 530 is a cushioned everyday trainer.
+    expect:
+      instructions_contain: [Reply in English]

@@ -48,6 +48,11 @@ def thread_lock(tenant: str, thread_id: str) -> str:
     return f"{PREFIX}:thread-lock:{tenant}:{thread_id}"
 
 
+def basket(kind: str, tenant: str, thread_id: str, store: str) -> str:
+    """The id of a shopper's open UCP cart or checkout (`kind`) at `store`."""
+    return f"{PREFIX}:basket:{kind}:{tenant}:{thread_id}:{_part(store)}"
+
+
 def rate_limit(publishable_key: str, client: str, scope: str = "chat") -> str:
     """The sliding window for one publishable key, client IP and endpoint scope."""
     return f"{PREFIX}:ratelimit:{scope}:{publishable_key}:{client}"

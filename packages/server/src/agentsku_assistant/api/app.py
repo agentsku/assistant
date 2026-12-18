@@ -342,6 +342,8 @@ def create_app(factory: ContainerFactory) -> FastAPI:
             product_id=body.product_id,
             variant_id=body.variant_id,
             quantity=body.quantity,
+            tenant=merchant.publishable_key,
+            thread_id=body.thread_id,
         )
         try:
             url, strategy = await app_container.checkout.checkout(merchant, target)

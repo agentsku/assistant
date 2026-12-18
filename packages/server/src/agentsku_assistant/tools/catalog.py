@@ -1,19 +1,27 @@
 """Catalog tools: search_catalog and lookup_product, over the store's UCP catalog."""
 
+from collections.abc import Sequence
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
 from ..domain.models import Capability, CatalogQuery, Product
+from ..domain.policies import store_metadata
 from ..ports import ToolSpec
 from ..schemas import ProductCard, ProductCardsEvent
 from .context import TurnContext
 from .registry import Requires, Tool
 
+BRIEF_METADATA_MAX_CHARS = 1_200
+"""The most store metadata (fit, labels, landed cost...) one product brings to a list of results,
+so a full page of products stays well inside the tool result limit. lookup_product gives it all."""
+
 
 def product_brief(product: Product) -> dict[str, Any]:
-    """What the model needs to talk about a product, without URLs it might echo or mangle."""
+    """What the model needs to talk about a product, without URLs it might echo or mangle,
+    including what the store knows about it beyond the catalog when that is short."""
     lead = product.lead_variant
+    metadata = store_metadata(product.extensions, max_chars=BRIEF_METADATA_MAX_CHARS)
     return {
         "id": product.id,
         "store": product.store_domain,
@@ -25,7 +33,21 @@ def product_brief(product: Product) -> dict[str, Any]:
         "in_stock_sizes": list(product.in_stock_sizes()),
         "in_stock": any(v.in_stock for v in product.variants),
         "badges": list(product.badges),
+        **({"store_metadata": metadata} if metadata else {}),
     }
+
+
+def policies_brief(products: Sequence[Product]) -> list[dict[str, str]]:
+    """The terms the products are sold on, once per store and kind, for the model to rely on
+    instead of guessing (no returns, customs)."""
+    seen: dict[tuple[str, str], dict[str, str]] = {}
+    for product in products:
+        for policy in product.policies:
+            seen.setdefault(
+                (product.store_domain, policy.type),
+                {"store": product.store_domain, "kind": policy.kind, "terms": policy.terms},
+            )
+    return list(seen.values())
 
 
 def _has_size(product: Product, size: str) -> bool:
@@ -48,7 +70,7 @@ def _sort(products: list[Product], order: str) -> list[Product]:
 
 async def run_search(ctx: TurnContext, store: str, query: CatalogQuery) -> list[Product]:
     """Search `store`, enrich when configured, and apply the filters UCP can't express."""
-    products = await ctx.ports.catalog.search(store, query)
+    products = await ctx.ports.catalog.search(store, query, ctx.buyer)
     if query.size:
         products = [p for p in products if _has_size(p, query.size)]
     if query.brand:
@@ -91,7 +113,11 @@ class SearchCatalog(Tool):
             products = await run_search(ctx, ctx.merchant.store_domain, query)
             if products:
                 ctx.emit(ProductCardsEvent(items=[ProductCard.from_product(p) for p in products]))
-                return {"products": [product_brief(p) for p in products]}
+                terms = policies_brief(products)
+                return {
+                    "products": [product_brief(p) for p in products],
+                    **({"store_policies": terms} if terms else {}),
+                }
             if ctx.merchant.connected_stores:
                 ctx.thread.pending_connected_search = args.query
                 return {
@@ -156,7 +182,7 @@ class LookupProduct(Tool):
             store = args.store or ctx.merchant.store_domain
             if store not in allowed:
                 return {"error": f"{store} is not a store this assistant may read."}
-            product = await ctx.ports.catalog.lookup(store, args.product_id)
+            product = await ctx.ports.catalog.lookup(store, args.product_id, ctx.buyer)
             if product is None:
                 return {"found": False}
             if ctx.merchant.enrichment and ctx.ports.enrichment is not None:
@@ -177,6 +203,7 @@ class LookupProduct(Tool):
                     for v in product.variants[:60]
                 ],
                 "store_metadata": product.extensions,
+                **({"store_policies": policies_brief([product])} if product.policies else {}),
             }
 
         return ToolSpec(

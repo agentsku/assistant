@@ -318,6 +318,8 @@ class CheckoutRequest(WireModel):
     product_id: str = Field(min_length=1, max_length=512)
     variant_id: str = Field(min_length=1, max_length=512)
     quantity: int = Field(default=1, ge=1, le=20)
+    thread_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{8,64}$")
+    """The shopper's conversation, so products land in one basket per store."""
 
 
 class CheckoutResponse(WireModel):
