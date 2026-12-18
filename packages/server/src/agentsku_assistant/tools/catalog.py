@@ -5,7 +5,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from ..domain.models import Capability, CatalogQuery, Product
+from ..domain.models import Capability, CatalogPage, CatalogQuery, MoreResults, Product
 from ..domain.policies import store_metadata
 from ..ports import ToolSpec
 from ..schemas import ProductCard, ProductCardsEvent
@@ -33,6 +33,7 @@ def product_brief(product: Product) -> dict[str, Any]:
         "in_stock_sizes": list(product.in_stock_sizes()),
         "in_stock": any(v.in_stock for v in product.variants),
         "badges": list(product.badges),
+        **({"ships_later": list(later)} if (later := product.later_shipping()) else {}),
         **({"store_metadata": metadata} if metadata else {}),
     }
 
@@ -68,9 +69,11 @@ def _sort(products: list[Product], order: str) -> list[Product]:
     return sorted(products, key=price, reverse=order == "price_desc")
 
 
-async def run_search(ctx: TurnContext, store: str, query: CatalogQuery) -> list[Product]:
-    """Search `store`, enrich when configured, and apply the filters UCP can't express."""
-    products = await ctx.ports.catalog.search(store, query, ctx.buyer)
+async def run_search(ctx: TurnContext, store: str, query: CatalogQuery) -> CatalogPage:
+    """Search `store`, enrich when configured, and apply the filters UCP can't express; with the
+    store's cursor for more results."""
+    page = await ctx.ports.catalog.search(store, query, ctx.buyer)
+    products = page.products
     if query.size:
         products = [p for p in products if _has_size(p, query.size)]
     if query.brand:
@@ -78,7 +81,28 @@ async def run_search(ctx: TurnContext, store: str, query: CatalogQuery) -> list[
         products = [p for p in products if not p.brand or brand in p.brand.lower()] or products
     if ctx.merchant.enrichment and ctx.ports.enrichment is not None and products:
         products = await ctx.ports.enrichment.enrich(products)
-    return _sort(products, query.sort)[: query.limit]
+    return CatalogPage(
+        products=_sort(products, query.sort)[: query.limit], next_cursor=page.next_cursor
+    )
+
+
+def show_page(
+    ctx: TurnContext, store: str, query: CatalogQuery, page: CatalogPage
+) -> dict[str, Any]:
+    """Show `page` as cards, remember whether the store has more for `query`, and say so to the
+    model with the products and the store's terms."""
+    ctx.thread.more = (
+        MoreResults(store=store, query=query, cursor=page.next_cursor) if page.next_cursor else None
+    )
+    products = page.products
+    if products:
+        ctx.emit(ProductCardsEvent(items=[ProductCard.from_product(p) for p in products]))
+    terms = policies_brief(products)
+    return {
+        "products": [product_brief(p) for p in products],
+        **({"store_policies": terms} if terms else {}),
+        **({"more_results": True} if page.next_cursor else {}),
+    }
 
 
 class SearchCatalogArgs(BaseModel):
@@ -110,14 +134,10 @@ class SearchCatalog(Tool):
         async def handler(args: BaseModel) -> dict[str, Any]:
             assert isinstance(args, SearchCatalogArgs)  # noqa: S101
             query = CatalogQuery(**args.model_dump())
-            products = await run_search(ctx, ctx.merchant.store_domain, query)
-            if products:
-                ctx.emit(ProductCardsEvent(items=[ProductCard.from_product(p) for p in products]))
-                terms = policies_brief(products)
-                return {
-                    "products": [product_brief(p) for p in products],
-                    **({"store_policies": terms} if terms else {}),
-                }
+            page = await run_search(ctx, ctx.merchant.store_domain, query)
+            if page.products:
+                return show_page(ctx, ctx.merchant.store_domain, query, page)
+            ctx.thread.more = None
             if ctx.merchant.connected_stores:
                 ctx.thread.pending_connected_search = args.query
                 return {
@@ -215,4 +235,40 @@ class LookupProduct(Tool):
             status_label="Checking product details...",
             instructions="Use lookup_product for questions about one product already shown"
             " (stock in a size, variants, price); pass its id exactly as given.",
+        )
+
+
+class ShowMoreArgs(BaseModel):
+    """Arguments of show_more: none, it continues the latest search."""
+
+
+class ShowMore(Tool):
+    """show_more: the next page of the latest search, while the store has more results."""
+
+    name = "show_more"
+    requires = Requires(capabilities=frozenset({Capability.CATALOG}))
+
+    def applies(self, ctx: TurnContext) -> bool:
+        """When the latest search in this conversation has more results."""
+        return ctx.thread.more is not None
+
+    def bind(self, ctx: TurnContext) -> ToolSpec:
+        """Bind to `ctx`."""
+
+        async def handler(args: BaseModel) -> dict[str, Any]:
+            more = ctx.thread.more
+            if more is None:
+                return {"products": [], "note": "There are no more results to show."}
+            query = more.query.model_copy(update={"cursor": more.cursor})
+            page = await run_search(ctx, more.store, query)
+            return show_page(ctx, more.store, more.query, page)
+
+        return ToolSpec(
+            name=self.name,
+            description="Show the next results of the latest product search.",
+            args_model=ShowMoreArgs,
+            handler=handler,
+            status_label="Loading more products...",
+            instructions="When the shopper wants more of the latest search results, call"
+            " show_more instead of searching again.",
         )

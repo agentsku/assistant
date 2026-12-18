@@ -25,6 +25,9 @@ export interface ProductCard {
 	sizes: string[];
 	sizeVariants: { size: string; variantId: string }[];
 	badges: string[];
+	/** How the shown variant ships when not from stock: "preorder", "backorder" or another
+	 * status the store gave; null or absent when it is in stock. */
+	availability?: string | null;
 }
 
 export interface SizeAdvice {

@@ -81,6 +81,9 @@ class ProductCard(WireModel):
     sizes: list[str]
     size_variants: list[SizeVariant]
     badges: list[str]
+    availability: str | None = None
+    """How the shown variant ships when not from stock: "preorder" or "backorder" (or another
+    status the store gave); None when it is in stock."""
 
     @classmethod
     def from_product(cls, product: Product) -> ProductCard:
@@ -109,6 +112,11 @@ class ProductCard(WireModel):
                 for size, vid in product.size_variants().items()
             ],
             badges=list(product.badges),
+            availability=(
+                lead.availability
+                if lead and lead.in_stock and lead.availability not in {None, "in_stock"}
+                else None
+            ),
         )
 
 

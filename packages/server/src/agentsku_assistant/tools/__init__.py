@@ -1,6 +1,6 @@
 """Capability-driven tool plugins and their registry."""
 
-from .catalog import LookupProduct, SearchCatalog
+from .catalog import LookupProduct, SearchCatalog, ShowMore
 from .connected import SearchConnectedStores
 from .context import Ports, TurnContext
 from .registry import Requires, Tool, ToolPlugin, ToolRegistry
@@ -17,6 +17,7 @@ __all__ = [
     "ResearchReviews",
     "SearchCatalog",
     "SearchConnectedStores",
+    "ShowMore",
     "Tool",
     "ToolPlugin",
     "ToolRegistry",
@@ -30,6 +31,7 @@ def default_registry() -> ToolRegistry:
     return ToolRegistry(
         [
             SearchCatalog(),
+            ShowMore(),
             LookupProduct(),
             ResearchReviews(),
             ResearchModelSizing(),

@@ -13,6 +13,7 @@ from pydantic import JsonValue
 from ..domain.models import (
     BuyerContext,
     Capability,
+    CatalogPage,
     CatalogQuery,
     GroundedSnippet,
     MerchantConfig,
@@ -90,6 +91,8 @@ class FakeCatalog:
     )
     failing: set[str] = field(default_factory=set)
     searches: list[tuple[str, CatalogQuery]] = field(default_factory=list)
+    page_size: int | None = None
+    """Results per page, continued with a cursor; None returns every match at once."""
     buyers: list[BuyerContext | None] = field(default_factory=list)
     """The buyer context of every search and lookup, in order."""
 
@@ -101,14 +104,24 @@ class FakeCatalog:
 
     async def search(
         self, store: str, query: CatalogQuery, buyer: BuyerContext | None = None
-    ) -> list[Product]:
-        """Products of `store` whose title contains any word of the query."""
+    ) -> CatalogPage:
+        """Products of `store` whose title contains any word of the query, `page_size` at a time
+        when set (the cursor is the offset)."""
         self.searches.append((store, query))
         self.buyers.append(buyer)
         if store in self.failing:
             raise PortError(f"{store} down")
         words = query.query.lower().split()
-        return [p for p in self.products.get(store, []) if any(w in p.title.lower() for w in words)]
+        found = [
+            p for p in self.products.get(store, []) if any(w in p.title.lower() for w in words)
+        ]
+        if self.page_size is None:
+            return CatalogPage(products=found)
+        start = int(query.cursor or 0)
+        end = start + self.page_size
+        return CatalogPage(
+            products=found[start:end], next_cursor=str(end) if end < len(found) else None
+        )
 
     async def lookup(
         self, store: str, product_id: str, buyer: BuyerContext | None = None

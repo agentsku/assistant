@@ -329,3 +329,29 @@ def test_search_briefs_carry_short_store_metadata_only() -> None:
     assert brief["store_metadata"] == {"dev.agentsku.fit": fit}
     assert len(str(long)) > BRIEF_METADATA_MAX_CHARS
     assert "store_metadata" not in product_brief(product())
+
+
+def test_products_that_ship_later_say_so() -> None:
+    from agentsku_assistant.domain.models import ProductVariant
+    from agentsku_assistant.schemas import ProductCard
+    from agentsku_assistant.tools.catalog import product_brief
+
+    def variant(vid: str, status: str | None, stock: bool = True) -> ProductVariant:
+        return ProductVariant(
+            id=vid, price_minor=100, currency="USD", in_stock=stock, availability=status
+        )
+
+    preorder = product().model_copy(
+        update={
+            "variants": (
+                variant("a", "preorder"),
+                variant("b", "in_stock"),
+                variant("c", "discontinued", stock=False),
+            )
+        }
+    )
+    assert preorder.later_shipping() == ("preorder",)
+    assert product_brief(preorder)["ships_later"] == ["preorder"]
+    assert ProductCard.from_product(preorder).availability == "preorder"
+    assert "ships_later" not in product_brief(product())
+    assert ProductCard.from_product(product()).availability is None

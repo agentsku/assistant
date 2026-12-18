@@ -102,6 +102,7 @@ function RowArrow({
  * size lives here, since the add-to-cart action needs the variant it maps to.
  */
 export function ProductCard({ product }: { product: Product }) {
+	const { t } = useWidget();
 	const [size, setSize] = useState<string | null>(
 		product.sizeVariants.length === 1 ? (product.sizeVariants[0]?.size ?? null) : null,
 	);
@@ -111,12 +112,19 @@ export function ProductCard({ product }: { product: Product }) {
 			<Card.Body className="flex-1">
 				<Card.Heading eyebrow={product.brand} title={product.title} clamp />
 				<ProductPrice product={product} />
-				<Card.Badges items={product.badges} />
+				<Card.Badges items={productBadges(product, t.availability)} />
 				<SizePicker product={product} size={size} onChange={setSize} />
 				<ProductActions product={product} size={size} />
 			</Card.Body>
 		</Card.Root>
 	);
+}
+
+/** The store's badges, after a label for how the product ships when it isn't from stock. */
+function productBadges(product: Product, labels: Record<string, string>): string[] {
+	const status = product.availability;
+	const label = status ? (labels[status] ?? null) : null;
+	return label ? [label, ...product.badges] : product.badges;
 }
 
 /** The photo, linking to the product, with the discount over its corner. */

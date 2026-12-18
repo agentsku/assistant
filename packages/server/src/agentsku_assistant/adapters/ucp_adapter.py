@@ -12,6 +12,7 @@ from opentelemetry import trace
 from opentelemetry.trace import Span
 from pydantic import ValidationError
 from ucp.client import UCPClient
+from ucp.core import UCPResponse
 from ucp.core.errors import UCPError
 from ucp.protocol.models import CatalogItem
 from ucp.protocol.models import Variant as UCPVariant
@@ -19,6 +20,7 @@ from ucp.protocol.models import Variant as UCPVariant
 from ..domain import keys
 from ..domain.models import (
     BuyerContext,
+    CatalogPage,
     CatalogQuery,
     Product,
     ProductVariant,
@@ -58,28 +60,22 @@ def to_variant(raw: UCPVariant) -> ProductVariant:
         ),
         currency=raw.price.currency,
         in_stock=raw.in_stock,
+        availability=raw.availability,
     )
 
 
-def response_policies(response: object) -> tuple[StorePolicy, ...]:
+def response_policies(response: UCPResponse[Any]) -> tuple[StorePolicy, ...]:
     """The policies of a UCP response that apply to all of it, such as a store's return terms.
 
     A policy that targets single items (`applies_to`) is left out: the items it names are counted
     in the store's response, before any that couldn't be read were dropped, so it can't be pinned
-    on the right product here. Responses from agentsku-ucp before policies were parsed have none.
+    on the right product here.
     """
-    out: list[StorePolicy] = []
-    for policy in getattr(response, "policies", ()):
-        kind, text = getattr(policy, "type", None), getattr(policy, "description", None)
-        if (
-            getattr(policy, "applies_to", ())
-            or not isinstance(kind, str)
-            or not isinstance(text, str)
-        ):
-            continue
-        if terms := policy_terms(text):
-            out.append(StorePolicy(type=kind, terms=terms))
-    return tuple(out)
+    return tuple(
+        StorePolicy(type=policy.type, terms=terms)
+        for policy in response.policies
+        if not policy.applies_to and (terms := policy_terms(policy.description))
+    )
 
 
 def to_product(
@@ -160,8 +156,9 @@ class UCPCatalogAdapter:
 
     async def search(
         self, store: str, query: CatalogQuery, buyer: BuyerContext | None = None
-    ) -> list[Product]:
-        """UCP search_catalog with the filters UCP supports (category, max price)."""
+    ) -> CatalogPage:
+        """UCP search_catalog with the filters UCP supports (category, max price), continuing
+        from `query.cursor`, with the store's cursor for the next page when it has more."""
         filters: dict[str, Any] = {}
         if query.category:
             filters["categories"] = [query.category]
@@ -181,6 +178,7 @@ class UCPCatalogAdapter:
                     limit=min(query.limit * 2, 20) if query.size else query.limit,
                     context=context,
                     filters=filters or None,
+                    cursor=query.cursor,
                 )
         except UCPError as exc:
             raise _port_error(exc, store, "search") from exc
@@ -195,7 +193,9 @@ class UCPCatalogAdapter:
                 or lead.currency != query.currency
                 or lead.price_minor <= query.max_price_minor
             ]
-        return products
+        page = response.page
+        more = page.cursor if page is not None and page.has_next_page else None
+        return CatalogPage(products=products, next_cursor=more)
 
     async def lookup(
         self, store: str, product_id: str, buyer: BuyerContext | None = None

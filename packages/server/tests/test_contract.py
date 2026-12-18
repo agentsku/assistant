@@ -5,6 +5,7 @@ from typing import Any, Literal
 import pytest
 from pydantic import BaseModel
 
+from agentsku_assistant.domain.models import CatalogQuery, MoreResults, Thread
 from agentsku_assistant.ports import ToolSpec
 from agentsku_assistant.schemas import CardEvent, TextDeltaEvent, WireModel
 from agentsku_assistant.testing import (
@@ -39,6 +40,18 @@ CASES: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {
     ),
     "get_support_answer": ({"support": FakeSupport()}, {"question": "shipping to Georgia"}),
     "request_human": ({}, {}),
+    "show_more": (
+        {
+            "thread": Thread(
+                id="harness-thread",
+                tenant="pk_test",
+                more=MoreResults(
+                    store="shop.example", query=CatalogQuery(query="runner"), cursor="0"
+                ),
+            )
+        },
+        {},
+    ),
 }
 
 

@@ -82,7 +82,7 @@ class SearchConnectedStores(Tool):
         """
         try:
             async with asyncio.timeout(self._timeout):
-                return await run_search(ctx, store, query)
+                return (await run_search(ctx, store, query)).products
         except Exception as exc:  # noqa: BLE001
             log.warning("connected store %s failed: %s", store, exc)
             return None
