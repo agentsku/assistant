@@ -42,7 +42,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "agentsku-ucp", extras = ["http"], specifier = ">=0.1.3,<0.2" },
+    { name = "agentsku-ucp", extras = ["http"], specifier = ">=0.1.4,<0.2" },
     { name = "fastapi", specifier = ">=0.168.1" },
     { name = "google-auth", specifier = ">=2.63.7" },
     { name = "google-genai", specifier = ">=3.11.1" },
@@ -73,7 +73,7 @@ dev = [
 
 [[package]]
 name = "agentsku-ucp"
-version = "0.1.3"
+version = "0.1.4"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "http-sf" },
@@ -82,9 +82,9 @@ dependencies = [
     { name = "rfc8785" },
     { name = "ucp-sdk" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/f0/e2/04dff44db8a96c3881dc7cf29c9e0248cae4e9a1cf98525fc6cd294aebc0/agentsku_ucp-0.1.3.tar.gz", hash = "sha256:b9cf78852953e4d3a8ade70ba477b7c9c7bdb1606b33f34f3a4245b1512b08eb", size = 95700, upload-time = "2026-12-18T17:15:33.818Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/51/ed/5b10a3971f96fd7f93dc84a3294a2c1085ee27aaaeea8ca3a273ea6cbf98/agentsku_ucp-0.1.4.tar.gz", hash = "sha256:0cc2ff04d2938f1ee280b9ad63d80c1b4ca01b8f48800f59709fab994c55afd0", size = 96287, upload-time = "2026-12-18T22:56:24.522Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/57/dc/dcd055059b9aefda110dd92fd2c4d27c3a3ad86f3adde9dda76e7dcad69e/agentsku_ucp-0.1.3-py3-none-any.whl", hash = "sha256:ddaece1e1ccf8525bbc4289d2780d2e54bbcef4c3ec91dec5b6d195e90b54cd1", size = 114663, upload-time = "2026-12-18T17:15:32.644Z" },
+    { url = "https://files.pythonhosted.org/packages/4f/ae/621d62bf4680ab7c7b9f9ceb8530ddff521d9d5ed206848c176bee5d8ca5/agentsku_ucp-0.1.4-py3-none-any.whl", hash = "sha256:91b29eca263d34491a833d7cfc6d2db055fc56ab3cf8510eeac65f291f9f54da", size = 115220, upload-time = "2026-12-18T22:56:23.142Z" },
 ]
 
 [package.optional-dependencies]

@@ -23,6 +23,7 @@ from ..domain.models import (
     CatalogPage,
     CatalogQuery,
     Product,
+    ProductRating,
     ProductVariant,
     StoreCapabilities,
     StorePolicy,
@@ -99,6 +100,18 @@ def to_product(
         description=item.description,
         url=url,
         image_url=safe_https_url(image),
+        image_urls=tuple(u for url in item.image_urls if (u := safe_https_url(url)))[:8],
+        rating=(
+            ProductRating(
+                value=item.rating.value,
+                scale_min=item.rating.scale_min,
+                scale_max=item.rating.scale_max,
+                count=item.rating.count,
+            )
+            if item.rating and item.rating.scale_max > item.rating.scale_min
+            else None
+        ),
+        categories=tuple(c[:80] for c in item.categories[:5]),
         variants=tuple(to_variant(v) for v in item.variants),
         extensions=store_metadata(item.metadata),
         policies=policies,

@@ -355,3 +355,23 @@ def test_products_that_ship_later_say_so() -> None:
     assert ProductCard.from_product(preorder).availability == "preorder"
     assert "ships_later" not in product_brief(product())
     assert ProductCard.from_product(product()).availability is None
+
+
+def test_rated_products_sort_best_first_and_show_their_rating() -> None:
+    from agentsku_assistant.domain.models import ProductRating
+    from agentsku_assistant.schemas import ProductCard
+    from agentsku_assistant.tools.catalog import _sort, product_brief
+
+    def rated(pid: str, value: float | None, count: int = 0):
+        rating = ProductRating(value=value, scale_max=5, count=count) if value else None
+        return product(pid).model_copy(
+            update={"rating": rating, "image_urls": (f"https://shop.example/{pid}.webp",)}
+        )
+
+    items = [rated("a", 4.2, 10), rated("b", None), rated("c", 4.8, 3), rated("d", 4.8, 90)]
+    assert [p.id for p in _sort(items, "rating")] == ["d", "c", "a", "b"]
+    assert product_brief(items[3])["rating"] == {"out_of_five": 4.8, "count": 90}
+    assert "rating" not in product_brief(items[1])
+    card = ProductCard.from_product(items[3])
+    assert (card.rating, card.rating_count) == (4.8, 90)
+    assert card.image_urls == ["https://shop.example/d.webp"]
