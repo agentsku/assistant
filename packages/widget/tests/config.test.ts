@@ -165,6 +165,18 @@ describe("AgentSKU palette", () => {
 		expect(light["color-scheme"]).toBe("light");
 	});
 
+	it("has status colors readable as text on each mode's surface", () => {
+		for (const mode of ["dark", "light"] as const) {
+			const p = PALETTE[mode];
+			for (const color of [p.positive, p.caution, p.negative]) {
+				expect(contrast(color, p.surface)).toBeGreaterThanOrEqual(4.5);
+			}
+			const vars = themeVars(resolveConfig(EMBED, null), mode === "dark");
+			expect(vars["--asku-negative"]).toBe(p.negative);
+			expect(vars["--asku-scrim"]).toBeTruthy();
+		}
+	});
+
 	it("gives the launcher the AgentSKU avatar look unless a merchant accent is set", () => {
 		const brandLook = launcher(null);
 		expect(brandLook.background).toBe("#060911");

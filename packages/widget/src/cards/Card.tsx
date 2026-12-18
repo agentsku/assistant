@@ -84,7 +84,7 @@ function Heading({
 		<div>
 			{eyebrow && (
 				<p
-					className={`text-[11px] font-semibold uppercase tracking-wide text-muted ${clamp ? "truncate" : ""}`}
+					className={`text-caption font-semibold uppercase tracking-wide text-muted ${clamp ? "truncate" : ""}`}
 				>
 					{eyebrow}
 				</p>
@@ -106,7 +106,7 @@ function Badges({ items }: { items: string[] }) {
 			{items.map((b) => (
 				<li
 					key={b}
-					className="rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-medium text-accent-text"
+					className="rounded-full bg-accent-soft px-2 py-0.5 text-caption font-medium text-accent-text"
 				>
 					{b}
 				</li>
@@ -168,12 +168,5 @@ function Sources({ sources }: { sources: SourceLink[] }) {
 		</div>
 	);
 }
-
-/**
- * The look of an outlined accent action, shared by generic card actions and the support link;
- * each adds its own size (gap, padding, text).
- */
-export const outlineAction =
-	"inline-flex items-center rounded-full bg-accent-soft font-semibold text-accent-text transition-colors hover:bg-accent hover:text-on-accent focus-visible:outline-2 focus-visible:outline-accent";
 
 export const Card = { Root, Media, Body, Heading, Badges, Fields, Actions, Sources };

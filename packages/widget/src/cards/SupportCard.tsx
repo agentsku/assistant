@@ -1,7 +1,7 @@
+import { button } from "../components/button";
 import { ExternalIcon } from "../components/icons";
 import { safeUrl } from "../config";
 import type { CardOf } from "../protocol";
-import { outlineAction } from "./Card";
 
 /** The merchant's human-support call to action. */
 export function SupportCard({ card }: { card: CardOf<"support_escalation"> }) {
@@ -12,7 +12,7 @@ export function SupportCard({ card }: { card: CardOf<"support_escalation"> }) {
 			href={url}
 			target="_blank"
 			rel="noopener noreferrer"
-			className={`${outlineAction} gap-2 px-3 py-2 text-sm`}
+			className={button({ intent: "soft", size: "lg" })}
 		>
 			{card.label}
 			<ExternalIcon />

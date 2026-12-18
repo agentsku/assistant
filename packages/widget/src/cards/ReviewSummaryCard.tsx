@@ -4,9 +4,9 @@ import type { CardOf } from "../protocol";
 import { Card } from "./Card";
 
 const DOT: Record<string, string> = {
-	positive: "bg-emerald-500",
-	mixed: "bg-amber-500",
-	negative: "bg-rose-500",
+	positive: "bg-positive",
+	mixed: "bg-caution",
+	negative: "bg-negative",
 	unknown: "bg-line",
 };
 
@@ -15,7 +15,7 @@ export function ReviewSummaryCard({ card }: { card: CardOf<"review_summary"> }) 
 	const { t } = useWidget();
 	return (
 		<Card.Root as="section" className="p-3.5 text-sm">
-			<p className="text-[11px] font-semibold uppercase tracking-wide text-muted">
+			<p className="text-caption font-semibold uppercase tracking-wide text-muted">
 				{card.brand} {card.model}
 			</p>
 			<p className="mt-1 flex items-center gap-2 font-semibold text-fg">
@@ -47,7 +47,7 @@ function Points({ title, items, tone }: { title: string; items: string[]; tone: 
 				{items.map((item) => (
 					<li key={item} className="flex gap-2 leading-snug text-fg-2">
 						<span
-							className={`mt-0.5 grid size-4 shrink-0 place-items-center rounded-full ${tone === "pro" ? "bg-emerald-500/15 text-emerald-600" : "bg-rose-500/15 text-rose-600"}`}
+							className={`mt-0.5 grid size-4 shrink-0 place-items-center rounded-full ${tone === "pro" ? "bg-positive/15 text-positive" : "bg-negative/15 text-negative"}`}
 						>
 							<Icon width={11} height={11} strokeWidth={3} />
 						</span>

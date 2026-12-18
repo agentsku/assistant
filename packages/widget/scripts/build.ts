@@ -73,6 +73,16 @@ await build(
 
 copyFileSync(join(root, "public/widget/assistant-mark.svg"), join(embedDir, "assistant-mark.svg"));
 
+/**
+ * rem lengths in a bundle's CSS outside media query conditions. rem follows the host page's root
+ * font size, so the widget sizes in px; breakpoints may stay in rem, which media queries resolve
+ * against the browser's default size, not the page's.
+ */
+function remLengths(code: string): string[] {
+	const outsideMedia = code.replace(/@media[^{]*\{/g, "@media{");
+	return [...outsideMedia.matchAll(/(?<![\w-])\d*\.?\d+rem\b/g)].map((m) => m[0]);
+}
+
 let failed = false;
 for (const file of readdirSync(embedDir)) {
 	if (file === "assistant-mark.svg") {
@@ -93,5 +103,10 @@ for (const file of readdirSync(embedDir)) {
 	console.log(
 		`${ok ? "ok  " : "OVER"} ${file.padEnd(28)} ${(bytes.length / 1024).toFixed(1).padStart(7)} KB  ${kb.toFixed(1).padStart(6)} KB gz  (budget ${budget} KB)`,
 	);
+	const rem = remLengths(bytes.toString("utf8"));
+	if (rem.length > 0) {
+		failed = true;
+		console.log(`REM  ${file}: sizes must be px (see widget.css): ${rem.slice(0, 5).join(", ")}`);
+	}
 }
 if (failed) process.exit(1);

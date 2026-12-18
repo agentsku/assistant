@@ -17,7 +17,7 @@ export function SizeAdviceCard({ card }: { card: CardOf<"size_advice"> }) {
 	const at = position(card.verdict, card.magnitude);
 	return (
 		<Card.Root as="section" className="p-3.5 text-sm">
-			<p className="text-[11px] font-semibold uppercase tracking-wide text-muted">
+			<p className="text-caption font-semibold uppercase tracking-wide text-muted">
 				{card.brand} {card.model}
 			</p>
 			<p className="mt-1 font-semibold text-fg">
@@ -31,11 +31,11 @@ export function SizeAdviceCard({ card }: { card: CardOf<"size_advice"> }) {
 					<div className="relative h-1.5 rounded-full bg-line">
 						<span className="absolute inset-y-0 start-1/2 w-px -translate-x-1/2 bg-muted/50" />
 						<span
-							className="absolute top-1/2 size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[var(--asku-surface)] bg-accent shadow-card"
+							className="absolute top-1/2 size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-surface bg-accent shadow-card"
 							style={{ insetInlineStart: `${at}%` }}
 						/>
 					</div>
-					<div className="mt-1.5 flex justify-between text-[11px] text-muted">
+					<div className="mt-1.5 flex justify-between text-caption text-muted">
 						<span>{t.scale.small}</span>
 						<span>{t.scale.true}</span>
 						<span>{t.scale.large}</span>

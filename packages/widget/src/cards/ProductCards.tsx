@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { button } from "../components/button";
 import { BagIcon, ChevronIcon, ImageIcon } from "../components/icons";
 import { safeUrl } from "../config";
 import { useWidget } from "../context";
@@ -44,13 +45,13 @@ export function ProductCards({ card }: { card: CardOf<"product_cards"> }) {
 				className={
 					single
 						? "px-1 pb-1"
-						: "flex gap-3 overflow-x-auto snap-x snap-mandatory scroll-px-1 px-1 pt-0.5 pb-2 [scrollbar-width:none] @[34rem]:grid @[34rem]:grid-cols-2 @[34rem]:overflow-visible"
+						: "flex gap-3 overflow-x-auto snap-x snap-mandatory scroll-px-1 px-1 pt-0.5 pb-2 no-scrollbar @cards:grid @cards:grid-cols-2 @cards:overflow-visible"
 				}
 			>
 				{card.items.map((item) => (
 					<li
 						key={`${item.storeDomain}/${item.id}`}
-						className={single ? "" : "snap-start shrink-0 w-[78%] @[34rem]:w-auto"}
+						className={single ? "" : "snap-start shrink-0 w-[78%] @cards:w-auto"}
 					>
 						<ProductCard product={item} />
 					</li>
@@ -85,7 +86,11 @@ function RowArrow({
 			tabIndex={hidden ? -1 : 0}
 			aria-hidden={hidden || undefined}
 			onClick={onClick}
-			className={`absolute top-[4.75rem] z-10 grid size-8 -translate-y-1/2 place-items-center rounded-full bg-surface text-fg shadow-card transition-opacity duration-150 hover:bg-raised focus-visible:outline-2 focus-visible:outline-accent @[34rem]:hidden ${dir === "left" ? "start-0" : "end-0"} ${hidden ? "pointer-events-none opacity-0" : "opacity-100"}`}
+			className={button({
+				intent: "raised",
+				size: "icon-sm",
+				className: `absolute top-19 z-10 -translate-y-1/2 @cards:hidden ${dir === "left" ? "start-0" : "end-0"} ${hidden ? "pointer-events-none opacity-0" : "opacity-100"}`,
+			})}
 		>
 			<ChevronIcon dir={dir} width={16} height={16} />
 		</button>
@@ -129,7 +134,7 @@ function ProductMedia({ product }: { product: Product }) {
 		>
 			<Card.Media
 				src={product.imageUrl}
-				className="size-full object-cover transition-transform duration-300 hover:scale-[1.03]"
+				className="size-full object-cover transition-transform duration-300 hover:scale-103"
 				fallback={
 					<span className="grid size-full place-items-center bg-line text-muted" aria-hidden>
 						<ImageIcon />
@@ -185,7 +190,7 @@ function SizePicker({
 						key={v.variantId}
 						aria-pressed={size === v.size}
 						onClick={() => onChange(size === v.size ? null : v.size)}
-						className="h-8 min-w-10 rounded-lg border border-line px-2 text-xs font-semibold tabular-nums text-fg transition-colors hover:border-accent aria-pressed:border-accent aria-pressed:bg-accent aria-pressed:text-on-accent focus-visible:outline-2 focus-visible:outline-accent"
+						className="h-8 min-w-10 rounded-lg border border-line px-2 text-xs font-semibold tabular-nums text-fg transition-colors hover:border-accent aria-pressed:border-accent aria-pressed:bg-accent aria-pressed:text-on-accent focus-ring"
 					>
 						{v.size}
 					</button>
@@ -224,7 +229,7 @@ function ProductActions({ product, size }: { product: Product; size: string | nu
 				type="button"
 				onClick={() => actions.openProduct(product)}
 				disabled={!safeUrl(product.url)}
-				className="h-9 flex-1 rounded-full bg-line px-3 text-xs font-semibold text-fg transition-opacity hover:opacity-80 disabled:opacity-50"
+				className={button({ intent: "secondary", className: "flex-5" })}
 			>
 				{t.viewProduct}
 			</button>
@@ -232,7 +237,7 @@ function ProductActions({ product, size }: { product: Product; size: string | nu
 				type="button"
 				onClick={add}
 				disabled={soldOut || !variantId || busy}
-				className="inline-flex h-9 flex-[1.4] items-center justify-center gap-1.5 rounded-full bg-brand px-3 text-xs font-semibold text-on-brand transition-[opacity,transform] hover:opacity-90 active:scale-[0.98] disabled:bg-none disabled:bg-raised disabled:text-muted disabled:ring-1 disabled:ring-line disabled:ring-inset"
+				className={button({ intent: "primary", className: "flex-7" })}
 			>
 				{!soldOut && !(hasSizes && !size) && !busy && <BagIcon width={14} height={14} />}
 				{soldOut ? t.outOfStock : busy ? t.adding : hasSizes && !size ? t.selectSize : t.addToCart}

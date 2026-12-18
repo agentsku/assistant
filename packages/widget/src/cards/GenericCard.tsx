@@ -1,11 +1,12 @@
+import { button } from "../components/button";
 import { ExternalIcon } from "../components/icons";
 import { RichText } from "../components/RichText";
 import { safeUrl } from "../config";
 import { useWidget } from "../context";
 import type { CardAction, CardOf } from "../protocol";
-import { Card, outlineAction } from "./Card";
+import { Card } from "./Card";
 
-const ACTION = `${outlineAction} gap-1.5 px-3 py-1.5 text-xs`;
+const ACTION = button({ intent: "soft", size: "sm" });
 
 /**
  * The generic card: title, image, badges, label/value rows, body text and up to three actions.

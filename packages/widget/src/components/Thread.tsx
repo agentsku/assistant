@@ -4,6 +4,7 @@ import type { CardEvent } from "../protocol";
 import type { Message as ChatMessage, ChatState } from "../state/chat";
 import { ActivityStatus } from "./ActivityStatus";
 import { Avatar } from "./Avatar";
+import { button } from "./button";
 import { ChevronIcon, SparkIcon } from "./icons";
 import { RichText } from "./RichText";
 
@@ -20,9 +21,9 @@ function Message({ message, onRetry }: { message: ChatMessage; onRetry: () => vo
 	if (message.role === "user") {
 		const text = message.parts[0]?.kind === "text" ? message.parts[0].text : "";
 		return (
-			<div className="flex justify-end motion-safe:animate-[asku-in_180ms_ease-out]">
+			<div className="flex justify-end motion-safe:animate-enter">
 				<p className="sr-only">{t.youSaid}:</p>
-				<div className="max-w-[82%] whitespace-pre-wrap break-words rounded-[20px] rounded-ee-md bg-brand px-3.5 py-2 text-sm text-on-brand">
+				<div className="max-w-[82%] whitespace-pre-wrap break-words rounded-bubble rounded-ee-md bg-brand px-3.5 py-2 text-sm text-on-brand">
 					{text}
 				</div>
 			</div>
@@ -30,7 +31,7 @@ function Message({ message, onRetry }: { message: ChatMessage; onRetry: () => vo
 	}
 	if (message.parts.length === 0 && !message.error) return null;
 	return (
-		<div className="flex gap-2.5 motion-safe:animate-[asku-in_200ms_ease-out]">
+		<div className="flex gap-2.5 motion-safe:animate-enter">
 			<Avatar size={26} />
 			<div className="min-w-0 flex-1 space-y-3 pt-0.5 text-sm leading-relaxed text-fg-2">
 				<p className="sr-only">{t.assistantSaid}:</p>
@@ -40,19 +41,19 @@ function Message({ message, onRetry }: { message: ChatMessage; onRetry: () => vo
 						<RichText key={i} text={part.text} />
 					) : (
 						// biome-ignore lint/suspicious/noArrayIndexKey: parts are append-only
-						<div key={i} className="motion-safe:animate-[asku-in_240ms_ease-out]">
+						<div key={i} className="motion-safe:animate-enter-slow">
 							<MessageCard card={part.card} />
 						</div>
 					),
 				)}
 				{message.error && (
-					<div className="flex items-center gap-3 rounded-asku bg-rose-500/10 px-3 py-2.5 text-xs text-fg ring-1 ring-rose-500/25">
+					<div className="flex items-center gap-3 rounded-asku bg-negative/10 px-3 py-2.5 text-xs text-fg ring-1 ring-negative/25">
 						<span className="flex-1">{message.error.message}</span>
 						{message.error.retryable && (
 							<button
 								type="button"
 								onClick={onRetry}
-								className="rounded-full bg-surface px-3 py-1 font-semibold shadow-card"
+								className={button({ intent: "raised", size: "sm" })}
 							>
 								{t.retry}
 							</button>
@@ -76,7 +77,7 @@ function Welcome({
 }) {
 	const { config, t } = useWidget();
 	return (
-		<div className="flex min-h-full flex-col justify-end gap-5 pb-1 motion-safe:animate-[asku-in_260ms_ease-out]">
+		<div className="flex min-h-full flex-col justify-end gap-5 pb-1 motion-safe:animate-enter-slow">
 			<div className="flex flex-col items-center gap-3 px-2 pt-4 text-center">
 				<Avatar size={56} />
 				<div>
@@ -91,7 +92,7 @@ function Welcome({
 							<button
 								type="button"
 								onClick={() => onSend(prompt)}
-								className="group flex w-full items-center gap-3 rounded-asku bg-raised px-3 py-2.5 text-start text-sm text-fg-2 transition-colors hover:bg-accent-soft hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
+								className="group flex w-full items-center gap-3 rounded-asku bg-raised px-3 py-2.5 text-start text-sm text-fg-2 transition-colors hover:bg-accent-soft hover:text-fg focus-ring"
 							>
 								<span className="grid size-7 shrink-0 place-items-center rounded-full bg-surface text-accent-text shadow-card">
 									<SparkIcon width={14} height={14} />

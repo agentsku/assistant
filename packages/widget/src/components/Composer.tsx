@@ -1,5 +1,6 @@
 import { type FormEvent, type KeyboardEvent, type Ref, useState } from "react";
 import { useWidget } from "../context";
+import { button } from "./button";
 import { SendIcon, StopIcon } from "./icons";
 
 export function Composer({
@@ -29,7 +30,7 @@ export function Composer({
 
 	return (
 		<form onSubmit={submit} className="px-3 pt-2 pb-1.5">
-			<div className="asku-composer flex items-end gap-2 rounded-[22px] border border-line bg-raised p-1.5 ps-4">
+			<div className="asku-composer flex items-end gap-2 rounded-field border border-line bg-raised p-1.5 ps-4">
 				<textarea
 					ref={ref}
 					value={text}
@@ -46,7 +47,7 @@ export function Composer({
 						type="button"
 						onClick={onStop}
 						aria-label={t.stop}
-						className="grid size-9 shrink-0 place-items-center rounded-full bg-fg text-surface transition-transform active:scale-95"
+						className={button({ intent: "inverse", size: "icon" })}
 					>
 						<StopIcon width={16} height={16} />
 					</button>
@@ -55,7 +56,7 @@ export function Composer({
 						type="submit"
 						aria-label={t.send}
 						disabled={!text.trim()}
-						className="grid size-9 shrink-0 place-items-center rounded-full bg-brand text-on-brand transition-[transform,background-color,color] active:scale-95 disabled:bg-line disabled:bg-none disabled:text-muted"
+						className={button({ intent: "primary", size: "icon" })}
 					>
 						<SendIcon width={18} height={18} />
 					</button>

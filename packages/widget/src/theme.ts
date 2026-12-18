@@ -5,7 +5,8 @@
  * Mist text, Cool Silver metadata, and the Electric Cyan → Emerald Mint gradient kept for the few
  * key highlights (launcher, send, add to cart, discounts). On light backgrounds the gradient uses
  * its deeper ends so it doesn't wash out. A merchant accent from the dashboard replaces the gradient
- * with one solid color; text on it is chosen by WCAG contrast.
+ * with one solid color; text on it is chosen by WCAG contrast. Positive, caution and negative are
+ * the status colors (sentiment, pros and cons, errors), each readable as text on its mode's surface.
  */
 import { contrast, type Mode, onColor, type WidgetConfig } from "./config";
 
@@ -23,6 +24,9 @@ export const PALETTE = {
 		fg2: "#E6EDF7",
 		muted: "#94A3B8",
 		line: "rgb(148 163 184 / 0.16)",
+		positive: "#34D399",
+		caution: "#FBBF24",
+		negative: "#FB7185",
 	},
 	light: {
 		start: "#0096B4",
@@ -34,6 +38,9 @@ export const PALETTE = {
 		fg2: "#1E293B",
 		muted: "#526077",
 		line: "rgb(11 15 25 / 0.10)",
+		positive: "#047857",
+		caution: "#B45309",
+		negative: "#BE123C",
 	},
 } as const;
 
@@ -104,6 +111,10 @@ export function themeVars(config: WidgetConfig, dark: boolean): Record<string, s
 		"--asku-fg-2": p.fg2,
 		"--asku-muted": p.muted,
 		"--asku-line": p.line,
+		"--asku-positive": p.positive,
+		"--asku-caution": p.caution,
+		"--asku-negative": p.negative,
+		"--asku-scrim": "rgb(0 0 0 / 0.4)",
 		// A wash of the accent for selected and hovered surfaces, and the panel's and cards' depth.
 		"--asku-card": dark ? p.raised : p.surface,
 		"--asku-accent-soft": `color-mix(in srgb, ${accent} ${dark ? 16 : 9}%, ${p.surface})`,

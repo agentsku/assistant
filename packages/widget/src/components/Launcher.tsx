@@ -144,7 +144,7 @@ export function Launcher({
 				cursor: dragging ? "grabbing" : undefined,
 				touchAction: "none",
 			}}
-			className={`fixed ${place.side === "left" ? "left-5" : "right-5"} ${place.bottom === null ? "bottom-[calc(var(--asku-offset-bottom)+env(safe-area-inset-bottom))]" : ""} z-[2147483000] grid size-14 select-none place-items-center overflow-hidden rounded-full transition-[translate,scale] duration-200 ease-out motion-safe:hover:scale-105 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-accent`}
+			className={`fixed ${place.side === "left" ? "left-5" : "right-5"} ${place.bottom === null ? "bottom-[calc(var(--asku-offset-bottom)+env(safe-area-inset-bottom))]" : ""} z-2147483000 grid size-14 select-none place-items-center overflow-hidden rounded-full transition-transform duration-200 ease-out motion-safe:hover:scale-105 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-accent`}
 		>
 			{open ? (
 				<CloseIcon width={24} height={24} />

@@ -25,6 +25,9 @@ export function useChat(
 		loadState(sessionStore(), key),
 	);
 	const abort = useRef<AbortController | null>(null);
+	// Set synchronously on send: `state.running` only updates on the next render, so two sends in
+	// one tick (a double tap, or AgentSKU.send twice) would both pass a check of it.
+	const busy = useRef(false);
 	const stateRef = useRef(state);
 	stateRef.current = state;
 
@@ -34,10 +37,8 @@ export function useChat(
 
 	useEffect(() => () => abort.current?.abort(), []);
 
-	const send = useCallback(
-		async (text: string) => {
-			const message = text.trim();
-			if (!message || stateRef.current.running) return;
+	const run = useCallback(
+		async (message: string) => {
 			const controller = new AbortController();
 			abort.current = controller;
 			dispatch({ type: "send", id: nextId(), text: message });
@@ -57,15 +58,29 @@ export function useChat(
 				const text =
 					error instanceof ApiError && error.status === 429 ? error.message : fallbackError;
 				dispatch({ type: "fail", message: text, retryable });
+			} finally {
+				busy.current = false;
 			}
 		},
 		[transport, locale, fallbackError],
 	);
 
+	/** Start a turn; false when the text is blank or a turn is already running. */
+	const send = useCallback(
+		(text: string): boolean => {
+			const message = text.trim();
+			if (!message || busy.current) return false;
+			busy.current = true;
+			void run(message);
+			return true;
+		},
+		[run],
+	);
+
 	const stop = useCallback(() => abort.current?.abort(), []);
 	const retry = useCallback(() => {
 		const text = lastUserText(stateRef.current);
-		if (text) void send(text);
+		if (text) send(text);
 	}, [send]);
 	const reset = useCallback(() => {
 		abort.current?.abort();
