@@ -401,3 +401,29 @@ def test_an_empty_answer_is_a_port_error() -> None:
 
     with pytest.raises(PortError):
         to_answer({"answer": {"plain": "  "}})
+
+
+def test_rating_images_and_categories_reach_the_product() -> None:
+    from ucp.protocol.models import CatalogItem
+
+    from agentsku_assistant.adapters.ucp_adapter import to_product
+    from agentsku_assistant.domain.models import ProductRating
+
+    item = CatalogItem.model_validate(
+        {
+            "merchant_host": HOST,
+            "item_id": "p1",
+            "title": "Runner",
+            "image_url": "https://shop.example/a.webp",
+            "image_urls": ["https://shop.example/a.webp", "http://shop.example/b.webp"],
+            "rating": {"value": 9, "scale_min": 0, "scale_max": 10, "count": 40},
+            "categories": ["Shoes"],
+            "variants": [{"sku_id": "s1", "price": {"amount_minor": 8000, "currency": "USD"}}],
+        }
+    )
+    product = to_product(item, HOST)
+    assert product is not None
+    assert product.image_urls == ("https://shop.example/a.webp",)
+    assert product.rating == ProductRating(value=9, scale_min=0, scale_max=10, count=40)
+    assert product.rating.out_of_five == 4.6
+    assert product.categories == ("Shoes",)

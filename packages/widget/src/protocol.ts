@@ -22,6 +22,11 @@ export interface ProductCard {
 	currency: string | null;
 	discountPct: number | null;
 	imageUrl: string | null;
+	/** Every image, for a gallery; `imageUrl` is the first. Absent from older servers. */
+	imageUrls?: string[];
+	/** The average rating on a 1-5 scale, and how many ratings it averages. */
+	rating?: number | null;
+	ratingCount?: number | null;
 	sizes: string[];
 	sizeVariants: { size: string; variantId: string }[];
 	badges: string[];

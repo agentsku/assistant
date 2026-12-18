@@ -11,6 +11,8 @@ const EN = {
 	cart: { title: "Your cart", total: "Total", checkout: "Check out" },
 	adding: "Opening checkout…",
 	inStockSizes: "Sizes in stock",
+	rated: (rating: string, count: number | null) =>
+		count ? `Rated ${rating} out of 5 from ${count} ratings` : `Rated ${rating} out of 5`,
 	selectSize: "Select size",
 	outOfStock: "Out of stock",
 	availability: { preorder: "Preorder", backorder: "Backorder" } as Record<string, string>,
@@ -69,6 +71,8 @@ const KA: Strings = {
 	cart: { title: "თქვენი კალათა", total: "ჯამი", checkout: "შეკვეთის გაფორმება" },
 	adding: "იხსნება გადახდა…",
 	inStockSizes: "მარაგში არსებული ზომები",
+	rated: (rating: string, count: number | null) =>
+		count ? `შეფასება ${rating} 5-დან, ${count} შეფასებით` : `შეფასება ${rating} 5-დან`,
 	selectSize: "აირჩიეთ ზომა",
 	outOfStock: "მარაგში აღარ არის",
 	availability: { preorder: "წინასწარი შეკვეთა", backorder: "მარაგის მოლოდინში" },

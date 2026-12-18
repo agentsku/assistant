@@ -72,6 +72,23 @@ class StorePolicy(BaseModel, frozen=True):
         return self.type.removeprefix("dev.ucp.shopping.policy.")
 
 
+class ProductRating(BaseModel, frozen=True):
+    """A product's average rating on the store's scale, and how many ratings it averages."""
+
+    value: float = Field(ge=0)
+    scale_min: float = 1.0
+    scale_max: float = Field(gt=0)
+    count: int | None = Field(default=None, ge=0)
+
+    @property
+    def out_of_five(self) -> float:
+        """The rating on a 1-5 scale, rounded to one decimal, to compare across stores."""
+        span = self.scale_max - self.scale_min
+        if span <= 0:
+            return 0.0
+        return round(1 + 4 * (self.value - self.scale_min) / span, 1)
+
+
 class Product(BaseModel, frozen=True):
     """A product as the merchant's UCP catalog describes it."""
 
@@ -83,6 +100,10 @@ class Product(BaseModel, frozen=True):
     url: str | None = None
     """The canonical product URL returned by the store; never built from a slug."""
     image_url: str | None = None
+    image_urls: tuple[str, ...] = ()
+    """Every image of the product, safe https only; `image_url` is the first."""
+    rating: ProductRating | None = None
+    categories: tuple[str, ...] = ()
     variants: tuple[ProductVariant, ...] = ()
     badges: tuple[str, ...] = ()
     """Short labels from an optional enrichment adapter, e.g. "Verified deal"."""
@@ -133,7 +154,7 @@ class CatalogQuery(BaseModel, frozen=True):
     size: str | None = None
     max_price_minor: int | None = Field(default=None, ge=0)
     currency: str | None = None
-    sort: Literal["relevance", "price_asc", "price_desc"] = "relevance"
+    sort: Literal["relevance", "price_asc", "price_desc", "rating"] = "relevance"
     limit: int = Field(default=6, ge=1, le=20)
     cursor: str | None = None
     """Where to continue a previous search: the store's cursor for its next page."""

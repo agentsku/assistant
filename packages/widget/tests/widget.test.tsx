@@ -184,6 +184,31 @@ describe("Widget", () => {
 		expect(transport.ratings).toEqual([["thread-1", "turn-00001", "down"]]);
 	});
 
+	it("shows a product's rating and swipes through its images", async () => {
+		const transport = new FakeTransport([
+			{
+				type: "product_cards",
+				items: [
+					card({
+						rating: 4.8,
+						ratingCount: 90,
+						imageUrls: [
+							"https://shop.example/a.webp",
+							"https://shop.example/b.webp",
+							"javascript:alert(1)",
+						],
+					}),
+				],
+			},
+			{ type: "done", threadId: "t", usage: {} },
+		]);
+		const { view } = setup(transport);
+		await ask("runners");
+		expect(screen.getByText("Rated 4.8 out of 5 from 90 ratings")).toBeTruthy();
+		const images = [...view.container.querySelectorAll("img")].map((i) => i.getAttribute("src"));
+		expect(images).toEqual(["https://shop.example/a.webp", "https://shop.example/b.webp"]);
+	});
+
 	it("labels a product that ships later", async () => {
 		const transport = new FakeTransport([
 			{ type: "product_cards", items: [card({ availability: "preorder", badges: ["New"] })] },
