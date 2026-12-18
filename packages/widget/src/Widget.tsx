@@ -13,6 +13,7 @@ import { Composer } from "./components/Composer";
 import { Launcher } from "./components/Launcher";
 import { Panel } from "./components/Panel";
 import { Thread } from "./components/Thread";
+import { useLauncherPlace } from "./components/useLauncherPlace";
 import { useMediaQuery } from "./components/useMediaQuery";
 import type { WidgetConfig } from "./config";
 import { type CardActions, WidgetContext } from "./context";
@@ -71,6 +72,10 @@ export function Widget({
 	const launcher = useRef<HTMLButtonElement>(null);
 	const input = useRef<HTMLTextAreaElement>(null);
 	const panel = useRef<HTMLDivElement>(null);
+	const [place, setPlace] = useLauncherPlace(
+		config.key,
+		config.appearance.position === "bottom-left" ? "left" : "right",
+	);
 
 	const setOpenAndEmit = useCallback(
 		(next: boolean) => {
@@ -162,6 +167,7 @@ export function Widget({
 					<Panel
 						ref={panel}
 						mobile={mobile}
+						place={place}
 						onClose={() => setOpenAndEmit(false)}
 						onReset={chat.reset}
 					>
@@ -173,7 +179,13 @@ export function Widget({
 					</Panel>
 				)}
 				{!(open && mobile) && (
-					<Launcher ref={launcher} open={open} onToggle={() => setOpenAndEmit(!open)} />
+					<Launcher
+						ref={launcher}
+						open={open}
+						place={place}
+						onToggle={() => setOpenAndEmit(!open)}
+						onMove={setPlace}
+					/>
 				)}
 			</div>
 		</WidgetContext>

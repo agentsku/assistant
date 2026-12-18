@@ -9,6 +9,7 @@
  */
 import { createStub } from "./boot";
 import { embedOptions, resolveConfig } from "./config";
+import { readPlace } from "./place";
 import type { PublicConfig } from "./protocol";
 import { adoptStyles } from "./shadow";
 import { launcher } from "./theme";
@@ -47,10 +48,16 @@ async function boot(): Promise<void> {
 
 	const host = document.createElement("agentsku-launcher");
 	const shadow = host.attachShadow({ mode: "closed" });
-	const side = config.appearance.position === "bottom-left" ? "left" : "right";
+	// Where the shopper last dragged the launcher, else the tenant's side and offset.
+	const place = readPlace(embed.key);
+	const side = place?.side ?? (config.appearance.position === "bottom-left" ? "left" : "right");
+	const bottom =
+		place?.bottom != null
+			? `${place.bottom}px`
+			: `calc(${config.appearance.offsetBottom} + env(safe-area-inset-bottom))`;
 	adoptStyles(
 		shadow,
-		`:host{all:initial}button{position:fixed;${side}:20px;bottom:calc(${config.appearance.offsetBottom} + env(safe-area-inset-bottom));z-index:2147483000;width:56px;height:56px;border:0;border-radius:50%;padding:0;display:grid;place-items:center;overflow:hidden;cursor:pointer;background:${look.background};box-shadow:${look.shadow}}img{width:100%;height:100%;object-fit:cover}span{width:36px;height:36px;background:${look.mark};-webkit-mask:url("${mark}") center/contain no-repeat;mask:url("${mark}") center/contain no-repeat}`,
+		`:host{all:initial}button{position:fixed;${side}:20px;bottom:${bottom};z-index:2147483000;width:56px;height:56px;border:0;border-radius:50%;padding:0;display:grid;place-items:center;overflow:hidden;cursor:pointer;background:${look.background};box-shadow:${look.shadow}}img{width:100%;height:100%;object-fit:cover}span{width:36px;height:36px;background:${look.mark};-webkit-mask:url("${mark}") center/contain no-repeat;mask:url("${mark}") center/contain no-repeat}`,
 	);
 	const button = document.createElement("button");
 	button.type = "button";
