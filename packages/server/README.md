@@ -46,6 +46,7 @@ Read from `ASKU_*` variables, and from `.env` in the working directory during de
 | `ASKU_GCP_LOCATION` | `global` | Vertex AI location. |
 | `ASKU_GEMINI_API_KEY` | none | Gemini Developer API key (AI Studio), for development. Without this or a project, chat answers `503` and everything else works. |
 | `ASKU_AGENT_MODEL` | `gemini-3.8-flash` | Model for the conversation and tool calls. |
+| `ASKU_AGENT_FALLBACK_MODELS` | none | Comma-separated models tried in order when the agent model's API fails, e.g. `gemini-3.8-flash-lite`. A failure after the reply started streaming isn't retried. |
 | `ASKU_RESEARCH_MODEL` | `gemini-3.8-flash` | Model for grounded review and sizing research. |
 | `ASKU_AGENT_MAX_REQUESTS` | `8` | Model requests allowed per turn, bounding tool-call loops. |
 | `ASKU_AGENT_MAX_TOOL_CALLS` | `12` | Tool calls allowed per turn. |

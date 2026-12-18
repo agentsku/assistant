@@ -37,6 +37,10 @@ class Settings(BaseSettings):
     """Vertex AI location for Gemini requests."""
     agent_model: str = "gemini-3.8-flash"
     """Gemini model for the conversational agent: fast catalog triage and replies."""
+    agent_fallback_models: Annotated[list[str], NoDecode] = Field(default_factory=list)
+    """Gemini models tried in order when the agent model's API fails (an outage, a model
+    retired), e.g. ["gemini-3.8-flash-lite"]. A failure after the reply started streaming isn't
+    retried, so the shopper never sees two replies."""
     research_model: str = "gemini-3.8-flash"
     """Gemini model for grounded review and sizing research."""
     agent_max_requests: int = Field(default=8, gt=0)
@@ -84,10 +88,10 @@ class Settings(BaseSettings):
         """True when Gemini can be called, through Vertex AI or an API key."""
         return bool(self.gcp_project or self.gemini_api_key)
 
-    @field_validator("plugins", mode="before")
+    @field_validator("plugins", "agent_fallback_models", mode="before")
     @classmethod
     def _comma_separated(cls, value: object) -> object:
-        """Accept `ASKU_PLUGINS=acme,loyalty` as well as a list."""
+        """Accept `ASKU_PLUGINS=acme,loyalty` (and other lists) comma-separated as well."""
         if isinstance(value, str):
             return [name.strip() for name in value.split(",") if name.strip()]
         return value

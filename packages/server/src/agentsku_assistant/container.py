@@ -7,6 +7,8 @@ from datetime import timedelta
 from importlib.metadata import entry_points
 
 import httpx2
+from pydantic_ai.models import Model
+from pydantic_ai.models.fallback import FallbackModel
 from pydantic_ai.models.google import GoogleModel
 from pydantic_ai.providers.google import GoogleProvider
 from redis.asyncio import Redis
@@ -81,6 +83,16 @@ def agent_profile_document(
     }
 
 
+def agent_model(settings: Settings, provider: GoogleProvider) -> Model:
+    """The agent's model, falling back to `agent_fallback_models` in order when its API fails."""
+    primary = GoogleModel(settings.agent_model, provider=provider)
+    if not settings.agent_fallback_models:
+        return primary
+    return FallbackModel(
+        primary, *(GoogleModel(name, provider=provider) for name in settings.agent_fallback_models)
+    )
+
+
 def load_plugins(names: Sequence[str], ext: Extensions) -> None:
     """Run the `setup` of each named `agentsku.plugins` entry point, in order."""
     available = {ep.name: ep for ep in entry_points(group=ENTRY_POINT_GROUP)}
@@ -142,7 +154,7 @@ async def build(settings: Settings, stack: AsyncExitStack) -> Container:
             location=settings.gcp_location,
         )
         research = GeminiResearchAdapter(client=client, model=settings.research_model, http=http)
-        model = GoogleModel(settings.agent_model, provider=GoogleProvider(client=client))
+        model = agent_model(settings, GoogleProvider(client=client))
         chat = ChatService(
             runtime=PydanticAIRuntime(
                 model,
