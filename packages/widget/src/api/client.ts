@@ -1,4 +1,4 @@
-import type { PublicConfig, ServerEvent, VariantRef } from "../protocol";
+import type { PageContext, PublicConfig, ServerEvent, VariantRef } from "../protocol";
 import { SSEParser } from "./sse";
 
 export const KEY_HEADER = "X-AgentSKU-Key";
@@ -7,6 +7,7 @@ export interface ChatInput {
 	message: string;
 	threadId?: string | null;
 	locale?: string;
+	page?: PageContext | null;
 }
 
 /** The transport the UI talks to. The HTTP implementation below is the default; tests and the
@@ -66,6 +67,7 @@ export class HttpTransport implements AssistantTransport {
 				message: input.message,
 				threadId: input.threadId ?? undefined,
 				locale: input.locale,
+				page: input.page ?? undefined,
 			}),
 			signal,
 			credentials: "omit",

@@ -21,7 +21,7 @@ from datetime import timedelta
 from .domain import keys
 from .domain.models import MerchantConfig, ShownProduct, StoreCapabilities, Thread, Turn
 from .domain.policies import detect_locale
-from .domain.prompts import instructions, shown_products
+from .domain.prompts import instructions, shown_products, viewing
 from .hooks import Hooks, TurnEnd, TurnStart
 from .middleware.tool_chain import guard_emit, hook_layer, tool_layers, wrap
 from .ports import AgentRuntime, RunInfo, ThreadStore, TurnLimitExceeded, Usage
@@ -99,7 +99,14 @@ class ChatService:
             capabilities=capabilities,
         )
         await self.hooks.before_turn(start)
-        memory = shown_products(thread.shown, merchant.store_domain)
+        memory = [
+            line
+            for line in (
+                viewing(request.page, merchant),
+                shown_products(thread.shown, merchant.store_domain),
+            )
+            if line
+        ]
 
         def send(event: WireModel) -> None:
             """Queue a tool's event, remembering the products it shows for later turns."""
@@ -138,7 +145,7 @@ class ChatService:
                         merchant,
                         locale,
                         {t.name: t.instructions for t in tools},
-                        [*([memory] if memory else []), *start.context],
+                        [*memory, *start.context],
                     ),
                     history=thread.window(self.max_history_turns),
                     message=request.message,

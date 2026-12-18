@@ -5,7 +5,7 @@
  * response can never inject markup, script URLs or CSS.
  */
 
-import type { PublicConfig } from "./protocol";
+import type { PageContext, PublicConfig } from "./protocol";
 
 export type Mode = "dark" | "light" | "auto";
 export type Position = "bottom-right" | "bottom-left";
@@ -193,4 +193,20 @@ export function onColor(background: string): string {
 	return contrast(background, ICE_WHITE) >= contrast(background, MIDNIGHT_INK)
 		? ICE_WHITE
 		: MIDNIGHT_INK;
+}
+
+const PAGE_ID = /^[A-Za-z0-9_.:/-]{1,256}$/;
+const STORE = /^[a-z0-9.-]{1,253}$/;
+
+/** A host's setContext argument as the server accepts it: id-shaped strings only, else dropped. */
+export function pageContext(raw: unknown): PageContext | null {
+	if (!raw || typeof raw !== "object") return null;
+	const { productId, variantId, storeDomain } = raw as Record<string, unknown>;
+	const id = (v: unknown) => (typeof v === "string" && PAGE_ID.test(v) ? v : null);
+	const page: PageContext = {
+		productId: id(productId),
+		variantId: id(variantId),
+		storeDomain: typeof storeDomain === "string" && STORE.test(storeDomain) ? storeDomain : null,
+	};
+	return page.productId ? page : null;
 }

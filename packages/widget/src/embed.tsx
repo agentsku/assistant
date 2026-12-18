@@ -4,7 +4,7 @@
  * controller and replays the calls queued before it loaded.
  */
 import { createStub, METHODS, type Method } from "./boot";
-import { embedOptions } from "./config";
+import { embedOptions, pageContext } from "./config";
 import { AgentSKUElement, defineElement, TAG } from "./element";
 
 const EVENTS = ["open", "close", "message_sent", "product_click", "add_to_cart", "card_action"];
@@ -49,7 +49,11 @@ export async function start(): Promise<AgentSKUElement | null> {
 		api._boot.launcher?.remove();
 		const call = (method: Method, args: unknown[]) =>
 			element.withController((controller) =>
-				method === "send" ? controller.send(String(args[0] ?? "")) : controller[method](),
+				method === "send"
+					? controller.send(String(args[0] ?? ""))
+					: method === "setContext"
+						? controller.setContext(pageContext(args[0]))
+						: controller[method](),
 			);
 		for (const method of METHODS) {
 			(api as unknown as Record<string, unknown>)[method] = (...args: unknown[]) =>

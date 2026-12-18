@@ -1,8 +1,8 @@
 import type { EmbedOptions } from "./config";
-import type { PublicConfig } from "./protocol";
+import type { PageContext, PublicConfig } from "./protocol";
 
 /** The calls window.AgentSKU accepts before and after the widget loads. */
-export type Method = "open" | "close" | "toggle" | "send" | "reset";
+export type Method = "open" | "close" | "toggle" | "send" | "reset" | "setContext";
 
 /**
  * A host listener. `event.preventDefault()` on product_click, add_to_cart or card_action tells the
@@ -18,6 +18,11 @@ export interface AgentSKUApi {
 	toggle(): void;
 	send(text: string): void;
 	reset(): void;
+	/**
+	 * Tell the assistant what the shopper is looking at (the product page they're on), so "does
+	 * this run small?" means that product; null clears it. Sent with every message after.
+	 */
+	setContext(context: PageContext | null): void;
 	/**
 	 * Subscribe to open, close, message_sent, product_click, add_to_cart or card_action; returns
 	 * unsubscribe.
@@ -36,7 +41,7 @@ declare global {
 	}
 }
 
-export const METHODS: Method[] = ["open", "close", "toggle", "send", "reset"];
+export const METHODS: Method[] = ["open", "close", "toggle", "send", "reset", "setContext"];
 
 /** A queueing stub: every call is recorded until the widget binds the real implementation. */
 export function createStub(boot: AgentSKUApi["_boot"]): AgentSKUApi {

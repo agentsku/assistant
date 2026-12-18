@@ -30,6 +30,32 @@ export interface ProductCard {
 	availability?: string | null;
 }
 
+/** What the shopper is looking at on the host page, set with `AgentSKU.setContext`. */
+export interface PageContext {
+	productId?: string | null;
+	variantId?: string | null;
+	/** The product's store when it isn't the tenant's own. */
+	storeDomain?: string | null;
+}
+
+export interface CartLine {
+	variantId: string;
+	title: string;
+	quantity: number;
+	unitPrice: number | null;
+	currency: string | null;
+}
+
+/** The shopper's cart at a store, with a link to check out there. */
+export interface Cart {
+	storeDomain: string;
+	lines: CartLine[];
+	subtotal: number | null;
+	total: number | null;
+	currency: string | null;
+	checkoutUrl: string | null;
+}
+
 export interface SizeAdvice {
 	brand: string;
 	model: string;
@@ -85,6 +111,7 @@ export type ServerEvent =
 	| { type: "status"; label: string }
 	| { type: "text_delta"; delta: string }
 	| { type: "product_cards"; items: ProductCard[] }
+	| ({ type: "cart" } & Cart)
 	| ({ type: "size_advice" } & SizeAdvice)
 	| ({ type: "review_summary" } & ReviewSummary)
 	| ({ type: "support_escalation" } & SupportEscalation)
@@ -99,6 +126,7 @@ export type ServerEvent =
  */
 export const CARD_TYPES = [
 	"product_cards",
+	"cart",
 	"size_advice",
 	"review_summary",
 	"support_escalation",

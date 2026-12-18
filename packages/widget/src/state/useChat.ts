@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useReducer, useRef } from "react";
 import type { AssistantTransport } from "../api/client";
 import { ApiError } from "../api/client";
+import type { PageContext } from "../protocol";
 import { chatReducer, EMPTY, lastUserText, loadState, saveState } from "./chat";
 
 function sessionStore(): Storage | null {
@@ -20,6 +21,7 @@ export function useChat(
 	storageKey: string,
 	locale: string,
 	fallbackError: string,
+	page: () => PageContext | null = () => null,
 ) {
 	const [state, dispatch] = useReducer(chatReducer, storageKey, (key) =>
 		loadState(sessionStore(), key),
@@ -44,7 +46,7 @@ export function useChat(
 			dispatch({ type: "send", id: nextId(), text: message });
 			try {
 				await transport.chat(
-					{ message, threadId: stateRef.current.threadId, locale },
+					{ message, threadId: stateRef.current.threadId, locale, page: page() },
 					(event) => dispatch({ type: "event", event }),
 					controller.signal,
 				);
@@ -62,7 +64,7 @@ export function useChat(
 				busy.current = false;
 			}
 		},
-		[transport, locale, fallbackError],
+		[transport, locale, fallbackError, page],
 	);
 
 	/** Start a turn; false when the text is blank or a turn is already running. */

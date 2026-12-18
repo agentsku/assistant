@@ -13,6 +13,7 @@ from pydantic import BaseModel
 
 from .domain.models import (
     BuyerContext,
+    Cart,
     CatalogPage,
     CatalogQuery,
     GroundedSnippet,
@@ -66,6 +67,22 @@ class EnrichmentPort(Protocol):
 
     async def enrich(self, products: list[Product]) -> list[Product]:
         """`products` with badges and extension metadata added; order and identity unchanged."""
+        ...
+
+
+class CartPort(Protocol):
+    """A shopper's cart at a UCP store, one per shopper (tenant and thread) and store, shared with
+    the cart checkout strategy."""
+
+    async def view(self, store: str, tenant: str, thread_id: str) -> Cart | None:
+        """The shopper's open cart at `store`, or None when there is none."""
+        ...
+
+    async def set_quantity(
+        self, store: str, tenant: str, thread_id: str, variant_id: str, quantity: int
+    ) -> Cart | None:
+        """The cart with `variant_id` at `quantity` (0 removes it), opening one when needed; None
+        when that leaves no cart."""
         ...
 
 

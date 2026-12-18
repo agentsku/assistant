@@ -37,6 +37,10 @@ merchant accent replaces the gradient with one solid color; text on it is chosen
 AgentSKU.open();                          // also close(), toggle(), reset()
 AgentSKU.send("Do the 530s run small?");
 
+// On a product page: "does this run small?" then means this product. Ids only (letters, digits,
+// _ . : / -); add storeDomain for a partner store's product, and pass null to clear it.
+AgentSKU.setContext({ productId: "runner-530", variantId: "runner-530-43" });
+
 // Take over the default action: SPA routing, or the store's own cart.
 AgentSKU.on("product_click", ({ product }, event) => {
   event.preventDefault();

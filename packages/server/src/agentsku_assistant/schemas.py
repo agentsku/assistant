@@ -15,7 +15,15 @@ from typing import Annotated, Any, Literal, Self
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 from pydantic.alias_generators import to_camel
 
-from .domain.models import MerchantConfig, Product, ReviewSummary, SizeAdvice, Source
+from .domain.models import (
+    Cart,
+    MerchantConfig,
+    PageContext,
+    Product,
+    ReviewSummary,
+    SizeAdvice,
+    Source,
+)
 from .domain.policies import safe_https_url
 
 
@@ -193,6 +201,49 @@ class ReviewSummaryEvent(WireModel):
         )
 
 
+class CartLineCard(WireModel):
+    """One line of a cart card."""
+
+    variant_id: str
+    title: str
+    quantity: int
+    unit_price: int | None
+    currency: str | None
+
+
+class CartEvent(WireModel):
+    """The shopper's cart at a store, with a link to check out there."""
+
+    type: Literal["cart"] = "cart"
+    store_domain: str
+    lines: list[CartLineCard]
+    subtotal: int | None
+    total: int | None
+    currency: str | None
+    checkout_url: OptionalSafeUrl = None
+
+    @classmethod
+    def from_cart(cls, cart: Cart) -> CartEvent:
+        """The card for `cart`."""
+        return cls(
+            store_domain=cart.store,
+            lines=[
+                CartLineCard(
+                    variant_id=line.variant_id,
+                    title=line.title or line.variant_id,
+                    quantity=line.quantity,
+                    unit_price=line.unit_price_minor,
+                    currency=line.currency or cart.currency,
+                )
+                for line in cart.lines
+            ],
+            subtotal=cart.subtotal_minor,
+            total=cart.total_minor,
+            currency=cart.currency,
+            checkout_url=cart.continue_url,
+        )
+
+
 class SupportEscalationEvent(WireModel):
     """The merchant's human-support call to action."""
 
@@ -278,6 +329,7 @@ class DoneEvent(WireModel):
 
 CARD_EVENTS = (
     ProductCardsEvent,
+    CartEvent,
     SizeAdviceEvent,
     ReviewSummaryEvent,
     SupportEscalationEvent,
@@ -294,6 +346,7 @@ type Event = Annotated[
     StatusEvent
     | TextDeltaEvent
     | ProductCardsEvent
+    | CartEvent
     | SizeAdviceEvent
     | ReviewSummaryEvent
     | SupportEscalationEvent
@@ -317,6 +370,8 @@ class ChatRequest(WireModel):
     message: str = Field(min_length=1, max_length=2000)
     thread_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{8,64}$")
     locale: str | None = Field(default=None, pattern=r"^(auto|[a-z]{2,3}(-[A-Za-z0-9]{2,8})*)$")
+    page: PageContext | None = None
+    """What the shopper is looking at on the host page (`AgentSKU.setContext`)."""
 
 
 class CheckoutRequest(WireModel):

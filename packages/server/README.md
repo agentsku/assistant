@@ -204,6 +204,7 @@ disabled it, and its per-turn `applies` check passes.
 |---|---|---|
 | `search_catalog` | `dev.ucp.shopping.catalog` | UCP search, size/brand/price filtering, emits `product_cards` |
 | `show_more` | `dev.ucp.shopping.catalog` | the next page of the latest search, offered while the store has more results |
+| `manage_cart` | `dev.ucp.shopping.cart` + cart port | view the shopper's store cart, add to it or change it; emits a `cart` card with a checkout link; the same cart the add-to-cart button continues |
 | `lookup_product` | `dev.ucp.shopping.catalog` | live variants, stock and store extension metadata |
 | `research_reviews` | research port | grounded review consensus; review counts kept only if quoted verbatim by a source; cached 30 days |
 | `research_model_sizing` | research port | store fit data first (product metadata `dev.agentsku.fit`: `{"verdict": "runs_small", "magnitude": "half_size"}`), then grounded fit search; cached 30 days when unconstrained |

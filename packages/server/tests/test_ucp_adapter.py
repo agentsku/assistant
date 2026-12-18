@@ -324,3 +324,27 @@ async def test_store_policies_reach_products_through_ucp() -> None:
         assert products[0].policies == (
             StorePolicy(type="dev.ucp.shopping.policy.return", terms="Final sale."),
         )
+
+
+async def test_the_chat_cart_and_the_add_to_cart_button_share_one_cart() -> None:
+    from agentsku_assistant.adapters.cart_adapter import UCPCartAdapter
+
+    async with shop(carts=True) as (_, client, cache):
+        carts = UCPCartAdapter(client, cache)
+        tenant, thread = "pk_test_shop", "thread-0001"
+        assert await carts.view(HOST, tenant, thread) is None
+
+        cart = await carts.set_quantity(HOST, tenant, thread, "sku-sneakers-42", 2)
+        assert cart is not None
+        assert [(line.variant_id, line.quantity) for line in cart.lines] == [("sku-sneakers-42", 2)]
+        assert cart.continue_url == f"https://{HOST}/cart/{cart.id}"
+
+        button = await UCPCartStrategy(client, cache).checkout_url(target("sku-jacket-m"))
+        assert button == cart.continue_url
+        viewed = await carts.view(HOST, tenant, thread)
+        assert viewed is not None
+        assert [line.variant_id for line in viewed.lines] == ["sku-sneakers-42", "sku-jacket-m"]
+
+        await carts.set_quantity(HOST, tenant, thread, "sku-sneakers-42", 0)
+        assert await carts.set_quantity(HOST, tenant, thread, "sku-jacket-m", 0) is None
+        assert await carts.view(HOST, tenant, thread) is None

@@ -13,6 +13,8 @@ from pydantic import JsonValue
 from ..domain.models import (
     BuyerContext,
     Capability,
+    Cart,
+    CartLine,
     CatalogPage,
     CatalogQuery,
     GroundedSnippet,
@@ -294,3 +296,40 @@ class ScriptedRuntime:
         usage.requests += 1
         for chunk in self.reply:
             yield chunk
+
+
+@dataclass
+class FakeCarts:
+    """CartPort in memory: one cart per (store, tenant, thread), every line priced at 1000."""
+
+    carts: dict[tuple[str, str, str], dict[str, int]] = field(default_factory=dict)
+
+    async def view(self, store: str, tenant: str, thread_id: str) -> Cart | None:
+        """The cart, or None when it is empty."""
+        return self._cart(store, tenant, thread_id)
+
+    async def set_quantity(
+        self, store: str, tenant: str, thread_id: str, variant_id: str, quantity: int
+    ) -> Cart | None:
+        """Set `variant_id` to `quantity` (0 removes it)."""
+        lines = self.carts.setdefault((store, tenant, thread_id), {})
+        lines.pop(variant_id, None)
+        if quantity > 0:
+            lines[variant_id] = quantity
+        return self._cart(store, tenant, thread_id)
+
+    def _cart(self, store: str, tenant: str, thread_id: str) -> Cart | None:
+        lines = self.carts.get((store, tenant, thread_id)) or {}
+        if not lines:
+            return None
+        return Cart(
+            id=f"cart-{thread_id}",
+            store=store,
+            lines=tuple(
+                CartLine(variant_id=v, title=v, quantity=q, unit_price_minor=1000, currency="USD")
+                for v, q in lines.items()
+            ),
+            total_minor=1000 * sum(lines.values()),
+            currency="USD",
+            continue_url=f"https://{store}/cart/{thread_id}",
+        )

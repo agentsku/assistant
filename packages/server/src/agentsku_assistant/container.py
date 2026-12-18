@@ -15,6 +15,7 @@ from ucp.client import CircuitBreaker, UCPClient, make_guarded_client
 from ucp.protocol.discovery import AgentProfile
 from ucp.protocol.versions import DEFAULT_UCP_VERSION
 
+from .adapters.cart_adapter import UCPCartAdapter
 from .adapters.checkout_strategies import (
     UCPCartStrategy,
     UCPCheckoutStrategy,
@@ -154,7 +155,13 @@ async def build(settings: Settings, stack: AsyncExitStack) -> Container:
                 billing_labels=settings.gcp_project is not None,
             ),
             registry=ext.tools,
-            ports=Ports(catalog=catalog, cache=cache, research=research, support=support),
+            ports=Ports(
+                catalog=catalog,
+                cache=cache,
+                research=research,
+                support=support,
+                cart=UCPCartAdapter(ucp, cache),
+            ),
             threads=RedisThreadStore(redis),
             thread_hold=max(
                 keys.THREAD_LOCK_TTL, timedelta(seconds=2 * settings.turn_timeout_seconds)
