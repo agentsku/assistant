@@ -86,6 +86,11 @@ class ProductCard(WireModel):
     currency: str | None
     discount_pct: int | None
     image_url: OptionalSafeUrl
+    image_urls: list[SafeUrl] = Field(default_factory=list)
+    """Every image, for a gallery; `image_url` is the first."""
+    rating: float | None = None
+    """The average rating on a 1-5 scale."""
+    rating_count: int | None = None
     sizes: list[str]
     size_variants: list[SizeVariant]
     badges: list[str]
@@ -114,6 +119,9 @@ class ProductCard(WireModel):
             currency=lead.currency if lead else None,
             discount_pct=discount,
             image_url=product.image_url,
+            image_urls=list(product.image_urls),
+            rating=product.rating.out_of_five if product.rating else None,
+            rating_count=product.rating.count if product.rating else None,
             sizes=list(product.in_stock_sizes()),
             size_variants=[
                 SizeVariant(size=size, variant_id=vid)

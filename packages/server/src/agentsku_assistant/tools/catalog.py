@@ -33,6 +33,12 @@ def product_brief(product: Product) -> dict[str, Any]:
         "in_stock_sizes": list(product.in_stock_sizes()),
         "in_stock": any(v.in_stock for v in product.variants),
         "badges": list(product.badges),
+        **(
+            {"rating": {"out_of_five": product.rating.out_of_five, "count": product.rating.count}}
+            if product.rating
+            else {}
+        ),
+        **({"categories": list(product.categories)} if product.categories else {}),
         **({"ships_later": list(later)} if (later := product.later_shipping()) else {}),
         **({"store_metadata": metadata} if metadata else {}),
     }
@@ -58,9 +64,18 @@ def _has_size(product: Product, size: str) -> bool:
 
 
 def _sort(products: list[Product], order: str) -> list[Product]:
-    """`products` in the requested price order; relevance keeps the store's order."""
+    """`products` in the requested order: by price, best rated first (unrated last, more ratings
+    first on a tie), or the store's own for relevance."""
     if order == "relevance":
         return products
+    if order == "rating":
+        return sorted(
+            products,
+            key=lambda p: (
+                -(p.rating.out_of_five if p.rating else -1),
+                -((p.rating.count or 0) if p.rating else 0),
+            ),
+        )
 
     def price(p: Product) -> int:
         lead = p.lead_variant
@@ -118,7 +133,9 @@ class SearchCatalogArgs(BaseModel):
     currency: str | None = Field(
         default=None, pattern=r"^[A-Z]{3}$", description="ISO 4217 code for max_price_minor."
     )
-    sort: Literal["relevance", "price_asc", "price_desc"] = "relevance"
+    sort: Literal["relevance", "price_asc", "price_desc", "rating"] = Field(
+        default="relevance", description="rating: best rated first, for 'top rated' or 'best'."
+    )
     limit: int = Field(default=6, ge=1, le=12)
 
 

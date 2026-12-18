@@ -111,6 +111,7 @@ export function ProductCard({ product }: { product: Product }) {
 			<ProductMedia product={product} />
 			<Card.Body className="flex-1">
 				<Card.Heading eyebrow={product.brand} title={product.title} clamp />
+				<ProductRating product={product} />
 				<ProductPrice product={product} />
 				<Card.Badges items={productBadges(product, t.availability)} />
 				<SizePicker product={product} size={size} onChange={setSize} />
@@ -130,6 +131,8 @@ function productBadges(product: Product, labels: Record<string, string>): string
 /** The photo, linking to the product, with the discount over its corner. */
 function ProductMedia({ product }: { product: Product }) {
 	const { t, actions } = useWidget();
+	// A swipeable gallery when the store gave several images; links still open the product.
+	const gallery = (product.imageUrls ?? []).flatMap((src) => safeUrl(src) ?? []).slice(0, 8);
 	return (
 		<a
 			href={safeUrl(product.url) ?? undefined}
@@ -140,21 +143,54 @@ function ProductMedia({ product }: { product: Product }) {
 			className="relative grid h-40 cursor-pointer place-items-center overflow-hidden bg-raised"
 			aria-label={product.title}
 		>
-			<Card.Media
-				src={product.imageUrl}
-				className="size-full object-cover transition-transform duration-300 hover:scale-103"
-				fallback={
-					<span className="grid size-full place-items-center bg-line text-muted" aria-hidden>
-						<ImageIcon />
-					</span>
-				}
-			/>
+			{gallery.length > 1 ? (
+				<span className="flex size-full snap-x snap-mandatory overflow-x-auto no-scrollbar">
+					{gallery.map((src) => (
+						<span key={src} className="size-full shrink-0 snap-center">
+							<Card.Media src={src} className="size-full object-cover" />
+						</span>
+					))}
+				</span>
+			) : (
+				<Card.Media
+					src={product.imageUrl}
+					className="size-full object-cover transition-transform duration-300 hover:scale-103"
+					fallback={
+						<span className="grid size-full place-items-center bg-line text-muted" aria-hidden>
+							<ImageIcon />
+						</span>
+					}
+				/>
+			)}
 			{product.discountPct ? (
 				<span className="absolute top-2.5 inset-s-2.5 rounded-full bg-brand px-2 py-0.5 text-xs font-bold text-on-brand shadow-card">
 					−{product.discountPct}% {t.off}
 				</span>
 			) : null}
 		</a>
+	);
+}
+
+/** The average rating as a star and number, with how many ratings, when the store gave one. */
+function ProductRating({ product }: { product: Product }) {
+	const { t } = useWidget();
+	if (product.rating == null) return null;
+	const value = product.rating.toFixed(1);
+	return (
+		<p className="flex items-center gap-1 text-xs text-muted">
+			<span className="sr-only">{t.rated(value, product.ratingCount ?? null)}</span>
+			<span aria-hidden className="text-caution">
+				★
+			</span>
+			<span aria-hidden className="font-semibold text-fg-2 tabular-nums">
+				{value}
+			</span>
+			{product.ratingCount ? (
+				<span aria-hidden className="tabular-nums">
+					({product.ratingCount})
+				</span>
+			) : null}
+		</p>
 	);
 }
 
