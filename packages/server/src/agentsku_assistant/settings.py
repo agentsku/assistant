@@ -80,6 +80,8 @@ class Settings(BaseSettings):
     """Include prompts, replies and tool arguments and results in traces. Off in production:
     shopper messages are personal data."""
     sentry_dsn: SecretStr | None = None
+    admin_token: SecretStr | None = None
+    """Bearer token for the internal endpoints (reply feedback); unset turns them off (404)."""
     """Sentry DSN for error reports. Request bodies, prompts, replies and stack variables are
     never collected."""
 
@@ -102,6 +104,7 @@ class Settings(BaseSettings):
         "ucp_signing_key_pem",
         "buyer_country",
         "sentry_dsn",
+        "admin_token",
         mode="before",
     )
     @classmethod

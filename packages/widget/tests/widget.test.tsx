@@ -151,6 +151,39 @@ describe("Widget", () => {
 		);
 	});
 
+	it("offers quick replies in the shopper's language and sends one when tapped", async () => {
+		const transport = new FakeTransport([
+			{ type: "text_delta", delta: "Here are two runners." },
+			{
+				type: "done",
+				threadId: "thread-1",
+				usage: {},
+				suggestions: ["fit", "unknown", "show_more"],
+			},
+		]);
+		setup(transport);
+		fireEvent.change(screen.getByRole("textbox"), { target: { value: "runners" } });
+		fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" });
+		const fit = await screen.findByRole("button", { name: "How does it fit?" });
+		expect(screen.getByRole("button", { name: "Show more" })).toBeTruthy();
+		fireEvent.click(fit);
+		await waitFor(() => expect(transport.inputs[1]?.message).toBe("How does it fit?"));
+	});
+
+	it("records a thumbs up or down on a reply", async () => {
+		const transport = new FakeTransport([
+			{ type: "text_delta", delta: "It runs small." },
+			{ type: "done", threadId: "thread-1", usage: {}, turnId: "turn-00001" },
+		]);
+		setup(transport);
+		fireEvent.change(screen.getByRole("textbox"), { target: { value: "fit?" } });
+		fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" });
+		const down = await screen.findByRole("button", { name: "Not helpful" });
+		fireEvent.click(down);
+		expect(down.getAttribute("aria-pressed")).toBe("true");
+		expect(transport.ratings).toEqual([["thread-1", "turn-00001", "down"]]);
+	});
+
 	it("labels a product that ships later", async () => {
 		const transport = new FakeTransport([
 			{ type: "product_cards", items: [card({ availability: "preorder", badges: ["New"] })] },

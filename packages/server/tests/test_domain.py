@@ -355,3 +355,20 @@ def test_products_that_ship_later_say_so() -> None:
     assert ProductCard.from_product(preorder).availability == "preorder"
     assert "ships_later" not in product_brief(product())
     assert ProductCard.from_product(product()).availability is None
+
+
+def test_quick_replies_follow_what_the_turn_did() -> None:
+    from agentsku_assistant.domain.suggestions import suggestions
+
+    tools = {"show_more", "research_model_sizing", "research_reviews", "request_human"}
+    assert suggestions(showed_products=True, more_results=True, tools=tools, failed=False) == [
+        "show_more",
+        "fit",
+        "reviews",
+    ]
+    assert suggestions(showed_products=False, more_results=False, tools=tools, failed=False) == []
+    assert suggestions(showed_products=True, more_results=False, tools=set(), failed=False) == []
+    assert suggestions(showed_products=True, more_results=True, tools=tools, failed=True) == [
+        "human"
+    ]
+    assert suggestions(showed_products=False, more_results=False, tools=set(), failed=True) == []

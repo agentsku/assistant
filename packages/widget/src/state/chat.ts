@@ -7,6 +7,10 @@ export interface Message {
 	role: "user" | "assistant";
 	parts: Part[];
 	error?: { message: string; retryable: boolean };
+	/** The server's id for the turn that produced this reply, for feedback on it. */
+	turnId?: string;
+	/** The shopper's thumbs up or down on this reply. */
+	rating?: Rating;
 }
 
 export interface ChatState {
@@ -14,6 +18,8 @@ export interface ChatState {
 	status: string | null;
 	running: boolean;
 	threadId: string | null;
+	/** Quick replies after the latest turn, as codes; cleared when the shopper sends. */
+	suggestions: string[];
 }
 
 export type ChatAction =
@@ -21,9 +27,18 @@ export type ChatAction =
 	| { type: "event"; event: ServerEvent }
 	| { type: "fail"; message: string; retryable: boolean }
 	| { type: "finish" }
+	| { type: "rate"; id: string; rating: Rating }
 	| { type: "reset" };
 
-export const EMPTY: ChatState = { messages: [], status: null, running: false, threadId: null };
+export type Rating = "up" | "down";
+
+export const EMPTY: ChatState = {
+	messages: [],
+	status: null,
+	running: false,
+	threadId: null,
+	suggestions: [],
+};
 
 function updateLast(state: ChatState, update: (message: Message) => Message): ChatState {
 	const last = state.messages.at(-1);
@@ -37,6 +52,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
 		case "send":
 			return {
 				...state,
+				suggestions: [],
 				running: true,
 				status: null,
 				messages: [
@@ -65,6 +81,13 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
 					: cleaned.messages;
 			return { ...cleaned, messages, running: false, status: null };
 		}
+		case "rate":
+			return {
+				...state,
+				messages: state.messages.map((m) =>
+					m.id === action.id ? { ...m, rating: action.rating } : m,
+				),
+			};
 		case "reset":
 			return EMPTY;
 	}
@@ -95,7 +118,11 @@ function applyEvent(state: ChatState, event: ServerEvent): ChatState {
 				retryable: event.retryable,
 			});
 		case "done":
-			return { ...state, threadId: event.threadId };
+			return {
+				...updateLast(state, (m) => (event.turnId ? { ...m, turnId: event.turnId } : m)),
+				threadId: event.threadId,
+				suggestions: event.suggestions ?? [],
+			};
 		default:
 			if (!isCardEvent(event)) return state;
 			return updateLast(state, (m) => ({

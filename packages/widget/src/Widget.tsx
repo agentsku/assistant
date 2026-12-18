@@ -191,7 +191,7 @@ export function Widget({
 						onClose={() => setOpenAndEmit(false)}
 						onReset={chat.reset}
 					>
-						<Thread state={chat.state} onSend={send} onRetry={chat.retry} />
+						<Thread state={chat.state} onSend={send} onRetry={chat.retry} onRate={chat.rate} />
 						<Composer ref={input} running={chat.state.running} onSend={send} onStop={chat.stop} />
 						<p className="pb-[max(8px,env(safe-area-inset-bottom))] text-center text-micro text-muted">
 							{config.branding.showPoweredBy ? t.poweredBy : null}

@@ -89,3 +89,15 @@ export const BagIcon = (p: SVGProps<SVGSVGElement>) => (
 		<path d="M9 8V6a3 3 0 0 1 6 0v2" />
 	</svg>
 );
+
+export const ThumbUpIcon = (p: SVGProps<SVGSVGElement>) => (
+	<svg aria-hidden="true" {...base} {...p}>
+		<path d="M7 10v11H4V10h3Zm0 0 4-7a2 2 0 0 1 3 2l-1 5h6a2 2 0 0 1 2 2.3l-1.4 7A2 2 0 0 1 17.6 21H7" />
+	</svg>
+);
+
+export const ThumbDownIcon = (p: SVGProps<SVGSVGElement>) => (
+	<svg aria-hidden="true" {...base} {...p}>
+		<path d="M17 14V3h3v11h-3Zm0 0-4 7a2 2 0 0 1-3-2l1-5H5a2 2 0 0 1-2-2.3l1.4-7A2 2 0 0 1 6.4 3H17" />
+	</svg>
+);

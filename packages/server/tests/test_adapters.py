@@ -268,3 +268,20 @@ def test_the_agent_model_falls_back_in_order(monkeypatch: pytest.MonkeyPatch) ->
     chained = agent_model(settings, provider)
     assert isinstance(chained, FallbackModel)
     assert [m.model_name for m in chained.models] == ["gemini-a", "gemini-b", "gemini-c"]
+
+
+async def test_feedback_keeps_one_rating_per_reply(redis: FakeAsyncRedis) -> None:
+    from datetime import UTC, datetime
+
+    from agentsku_assistant.adapters.redis_adapter import RedisFeedbackStore
+    from agentsku_assistant.domain.models import Feedback
+
+    store = RedisFeedbackStore(redis)
+    at = datetime(2026, 12, 19, tzinfo=UTC)
+    await store.record("pk_a", Feedback(thread_id="t1", turn_id="r1", rating="down", at=at))
+    await store.record("pk_a", Feedback(thread_id="t1", turn_id="r1", rating="up", at=at))
+    await store.record("pk_a", Feedback(thread_id="t1", turn_id="r2", rating="down", at=at))
+    await store.record("pk_b", Feedback(thread_id="t9", turn_id="r9", rating="up", at=at))
+    summary = await store.summary("pk_a")
+    assert (summary.up, summary.down, len(summary.recent)) == (1, 1, 2)
+    assert await redis.pttl("asku:feedback:pk_a") > 0

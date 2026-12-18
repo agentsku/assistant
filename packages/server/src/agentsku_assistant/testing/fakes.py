@@ -17,6 +17,7 @@ from ..domain.models import (
     CartLine,
     CatalogPage,
     CatalogQuery,
+    Feedback,
     GroundedSnippet,
     MerchantConfig,
     PolicyDocument,
@@ -32,7 +33,7 @@ from ..domain.models import (
     Thread,
     Turn,
 )
-from ..ports import GroundedReviews, PortError, RunInfo, ToolSpec, Usage
+from ..ports import FeedbackSummary, GroundedReviews, PortError, RunInfo, ToolSpec, Usage
 
 
 def product(
@@ -356,3 +357,20 @@ class FakeAsk:
         """The fixed answer, in conversation "conv-1"."""
         self.asked.append((store, question, product_id, conversation_id))
         return StoreAnswer(text=self.answer, conversation_id="conv-1")
+
+
+@dataclass
+class MemoryFeedback:
+    """FeedbackStore in memory, by tenant and (thread, turn)."""
+
+    ratings: dict[str, dict[tuple[str, str], Feedback]] = field(default_factory=dict)
+
+    async def record(self, tenant: str, feedback: Feedback) -> None:
+        """Keep `feedback`, replacing an earlier rating of the same reply."""
+        self.ratings.setdefault(tenant, {})[(feedback.thread_id, feedback.turn_id)] = feedback
+
+    async def summary(self, tenant: str, limit: int = 100) -> FeedbackSummary:
+        """Counts and the latest `limit` ratings, newest first."""
+        entries = sorted(self.ratings.get(tenant, {}).values(), key=lambda f: f.at, reverse=True)
+        up = sum(1 for f in entries if f.rating == "up")
+        return FeedbackSummary(up=up, down=len(entries) - up, recent=entries[:limit])

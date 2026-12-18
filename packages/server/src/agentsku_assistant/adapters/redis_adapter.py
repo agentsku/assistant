@@ -15,7 +15,8 @@ from redis.asyncio import Redis
 from redis.exceptions import RedisError, WatchError
 
 from ..domain import keys
-from ..domain.models import Thread
+from ..domain.models import Feedback, Thread
+from ..ports import FeedbackSummary
 
 log = logging.getLogger(__name__)
 
@@ -95,6 +96,36 @@ class RedisThreadStore:
                 await pipe.execute()
             except WatchError:
                 return
+
+
+class RedisFeedbackStore:
+    """FeedbackStore on Redis: one hash per tenant from "thread:turn" to the rating as JSON, kept
+    for FEEDBACK_TTL after the tenant's latest rating. Only ids and ratings are stored."""
+
+    def __init__(self, redis: Redis) -> None:
+        """Use `redis`."""
+        self._redis = redis
+
+    async def record(self, tenant: str, feedback: Feedback) -> None:
+        """Keep `feedback`, replacing an earlier rating of the same reply."""
+        key = keys.feedback(tenant)
+        async with self._redis.pipeline(transaction=True) as pipe:
+            pipe.hset(key, f"{feedback.thread_id}:{feedback.turn_id}", feedback.model_dump_json())
+            pipe.pexpire(key, _ms(keys.FEEDBACK_TTL))
+            await pipe.execute()
+
+    async def summary(self, tenant: str, limit: int = 100) -> FeedbackSummary:
+        """The counts of up and down ratings and the latest `limit`, newest first."""
+        raw = await self._redis.hgetall(keys.feedback(tenant))
+        entries: list[Feedback] = []
+        for value in raw.values():
+            try:
+                entries.append(Feedback.model_validate_json(value))
+            except ValidationError:
+                continue
+        entries.sort(key=lambda f: f.at, reverse=True)
+        up = sum(1 for f in entries if f.rating == "up")
+        return FeedbackSummary(up=up, down=len(entries) - up, recent=entries[:limit])
 
 
 class RedisRateLimiter:

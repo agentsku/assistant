@@ -54,6 +54,8 @@ class AccessGuard:
     tenants: TenantDirectory
     limiter: RateLimiter
     checkout_per_minute: int = field(default=10)
+    feedback_per_minute: int = field(default=30)
+    """Reply ratings per key and IP per minute."""
     """Checkout handoffs per key and IP per minute. Each may create a UCP checkout session on the
     store, so the budget is far below chat's."""
 
@@ -79,6 +81,12 @@ class AccessGuard:
         key = keys.rate_limit(merchant.publishable_key, client_ip, scope="checkout")
         if not await self._allow(key, self.checkout_per_minute):
             raise AccessDenied("rate_limited", "Too many checkout attempts. Try again soon.", 429)
+
+    async def admit_feedback(self, merchant: MerchantConfig, client_ip: str) -> None:
+        """Count one reply rating; AccessDenied (429) beyond `feedback_per_minute`."""
+        key = keys.rate_limit(merchant.publishable_key, client_ip, scope="feedback")
+        if not await self._allow(key, self.feedback_per_minute):
+            raise AccessDenied("rate_limited", "Too many ratings. Try again soon.", 429)
 
     async def _allow(self, key: str, limit: int) -> bool:
         """The limiter's verdict. When the limiter itself fails, refuse (503): unmetered requests

@@ -22,6 +22,7 @@ from .domain import keys
 from .domain.models import MerchantConfig, ShownProduct, StoreCapabilities, Thread, Turn
 from .domain.policies import detect_locale
 from .domain.prompts import instructions, shown_products, viewing
+from .domain.suggestions import suggestions
 from .hooks import Hooks, TurnEnd, TurnStart
 from .middleware.tool_chain import guard_emit, hook_layer, tool_layers, wrap
 from .ports import AgentRuntime, RunInfo, ThreadStore, TurnLimitExceeded, Usage
@@ -108,9 +109,13 @@ class ChatService:
             if line
         ]
 
+        showed_products = False
+
         def send(event: WireModel) -> None:
             """Queue a tool's event, remembering the products it shows for later turns."""
+            nonlocal showed_products
             if isinstance(event, ProductCardsEvent):
+                showed_products = showed_products or bool(event.items)
                 thread.remember(
                     ShownProduct(id=p.id, store=p.store_domain, title=p.title) for p in event.items
                 )
@@ -193,6 +198,13 @@ class ChatService:
             await self._save(thread)
             yield DoneEvent(
                 thread_id=thread.id,
+                turn_id=run.request_id,
+                suggestions=suggestions(
+                    showed_products=showed_products,
+                    more_results=thread.more is not None,
+                    tools={t.name for t in tools},
+                    failed=bool(failed),
+                ),
                 usage={
                     "inputTokens": usage.input_tokens,
                     "outputTokens": usage.output_tokens,

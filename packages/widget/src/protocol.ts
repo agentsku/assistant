@@ -117,7 +117,15 @@ export type ServerEvent =
 	| ({ type: "support_escalation" } & SupportEscalation)
 	| ({ type: "card" } & GenericCard)
 	| { type: "error"; code: string; message: string; retryable: boolean }
-	| { type: "done"; threadId: string; usage: Record<string, number> };
+	| {
+			type: "done";
+			threadId: string;
+			usage: Record<string, number>;
+			/** This turn's id, which feedback on the reply names. */
+			turnId?: string | null;
+			/** Quick replies as codes, shown in the shopper's language (see Strings.suggestions). */
+			suggestions?: string[];
+	  };
 
 /**
  * Events rendered as cards, in one place: the SSE parser accepts them, the reducer adds them to the

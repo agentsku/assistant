@@ -2,7 +2,7 @@ import { useCallback, useEffect, useReducer, useRef } from "react";
 import type { AssistantTransport } from "../api/client";
 import { ApiError } from "../api/client";
 import type { PageContext } from "../protocol";
-import { chatReducer, EMPTY, lastUserText, loadState, saveState } from "./chat";
+import { chatReducer, EMPTY, lastUserText, loadState, type Rating, saveState } from "./chat";
 
 function sessionStore(): Storage | null {
 	try {
@@ -93,5 +93,16 @@ export function useChat(
 	/** The conversation's id once the server named one; stable, so callbacks needn't change. */
 	const threadId = useCallback(() => stateRef.current.threadId, []);
 
-	return { state, send, stop, retry, reset, threadId };
+	/** Rate a reply: shown at once, then sent; a rating that can't be saved isn't retried. */
+	const rate = useCallback(
+		(id: string, rating: Rating) => {
+			const thread = stateRef.current.threadId;
+			const turn = stateRef.current.messages.find((m) => m.id === id)?.turnId;
+			dispatch({ type: "rate", id, rating });
+			if (thread && turn) transport.feedback(thread, turn, rating).catch(() => undefined);
+		},
+		[transport],
+	);
+
+	return { state, send, stop, retry, reset, threadId, rate };
 }

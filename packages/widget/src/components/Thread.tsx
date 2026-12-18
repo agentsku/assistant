@@ -1,11 +1,11 @@
 import { type ComponentType, useEffect, useRef } from "react";
 import { useWidget } from "../context";
 import type { CardEvent } from "../protocol";
-import type { Message as ChatMessage, ChatState } from "../state/chat";
+import type { Message as ChatMessage, ChatState, Rating } from "../state/chat";
 import { ActivityStatus } from "./ActivityStatus";
 import { Avatar } from "./Avatar";
 import { button } from "./button";
-import { ChevronIcon, SparkIcon } from "./icons";
+import { ChevronIcon, SparkIcon, ThumbDownIcon, ThumbUpIcon } from "./icons";
 import { RichText } from "./RichText";
 
 /** A card in a message, drawn by the renderer registered for its type; unknown types draw nothing. */
@@ -16,7 +16,15 @@ function MessageCard({ card }: { card: CardEvent }) {
 }
 
 /** One message: the shopper's text, or the assistant's text and cards with any error. */
-function Message({ message, onRetry }: { message: ChatMessage; onRetry: () => void }) {
+function Message({
+	message,
+	onRetry,
+	onRate,
+}: {
+	message: ChatMessage;
+	onRetry: () => void;
+	onRate?: (rating: Rating) => void;
+}) {
 	const { t } = useWidget();
 	if (message.role === "user") {
 		const text = message.parts[0]?.kind === "text" ? message.parts[0].text : "";
@@ -46,6 +54,29 @@ function Message({ message, onRetry }: { message: ChatMessage; onRetry: () => vo
 						</div>
 					),
 				)}
+				{onRate && message.turnId && !message.error ? (
+					<div className="flex gap-1 text-muted">
+						{(["up", "down"] as const).map((rating) => {
+							const Icon = rating === "up" ? ThumbUpIcon : ThumbDownIcon;
+							return (
+								<button
+									key={rating}
+									type="button"
+									aria-label={rating === "up" ? t.helpful : t.notHelpful}
+									aria-pressed={message.rating === rating}
+									onClick={() => onRate(rating)}
+									className={button({
+										intent: "ghost",
+										size: "icon-sm",
+										className: "aria-pressed:text-accent-text",
+									})}
+								>
+									<Icon width={15} height={15} />
+								</button>
+							);
+						})}
+					</div>
+				) : null}
 				{message.error && (
 					<div className="flex items-center gap-3 rounded-asku bg-negative/10 px-3 py-2.5 text-xs text-fg ring-1 ring-negative/25">
 						<span className="flex-1">{message.error.message}</span>
@@ -117,10 +148,12 @@ export function Thread({
 	state,
 	onSend,
 	onRetry,
+	onRate,
 }: {
 	state: ChatState;
 	onSend: (text: string) => void;
 	onRetry: () => void;
+	onRate?: (id: string, rating: Rating) => void;
 }) {
 	const { config, t, language } = useWidget();
 	// The page's language when the tenant wrote it, else the default locale's text.
@@ -133,6 +166,8 @@ export function Thread({
 		if (el && pinned.current) el.scrollTop = el.scrollHeight;
 	});
 
+	// Quick replies the server suggested, in the shopper's language; unknown codes are skipped.
+	const quickReplies = (state.suggestions ?? []).flatMap((code) => t.suggestions[code] ?? []);
 	const last = state.messages.at(-1);
 	const waiting = state.running && last?.role === "assistant" && last.parts.length === 0;
 
@@ -156,7 +191,12 @@ export function Thread({
 			) : (
 				<div className="space-y-5">
 					{state.messages.map((m) => (
-						<Message key={m.id} message={m} onRetry={onRetry} />
+						<Message
+							key={m.id}
+							message={m}
+							onRetry={onRetry}
+							onRate={onRate ? (rating) => onRate(m.id, rating) : undefined}
+						/>
 					))}
 				</div>
 			)}
@@ -165,6 +205,20 @@ export function Thread({
 					<ActivityStatus label={state.status ?? t.thinking} />
 				</div>
 			)}
+			{!state.running && quickReplies.length > 0 ? (
+				<div className="mt-4 flex flex-wrap gap-2 ps-9">
+					{quickReplies.map((text) => (
+						<button
+							key={text}
+							type="button"
+							onClick={() => onSend(text)}
+							className={button({ intent: "soft", size: "sm" })}
+						>
+							{text}
+						</button>
+					))}
+				</div>
+			) : null}
 		</div>
 	);
 }

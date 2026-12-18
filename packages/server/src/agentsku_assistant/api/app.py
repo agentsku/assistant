@@ -7,11 +7,13 @@ work is done; only allowed origins get CORS headers back.
 """
 
 import asyncio
+import hmac
 import logging
 import re
 import secrets
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 from contextlib import AsyncExitStack, asynccontextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -19,7 +21,7 @@ from fastapi import FastAPI, Header, Request
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 
 from ..container import Container
-from ..domain.models import MerchantConfig
+from ..domain.models import Feedback, MerchantConfig
 from ..middleware.access import AccessDenied, normalize_origin
 from ..ports import CheckoutTarget, PortError
 from ..schemas import (
@@ -27,6 +29,7 @@ from ..schemas import (
     CheckoutRequest,
     CheckoutResponse,
     ErrorEvent,
+    FeedbackRequest,
     PublicConfig,
     encode_sse,
 )
@@ -356,6 +359,57 @@ def create_app(factory: ContainerFactory) -> FastAPI:
         return JSONResponse(
             CheckoutResponse(url=url, strategy=strategy).model_dump(by_alias=True),
             headers=_cors(origin),
+        )
+
+    @app.post("/v1/feedback")
+    async def feedback(
+        request: Request,
+        body: FeedbackRequest,
+        key: str | None = Header(default=None, alias=KEY_HEADER),
+    ) -> Response:
+        """A shopper's thumbs up or down on one reply. Only ids and the rating are kept."""
+        origin = request_origin(request)
+        app_container = container(request)
+        try:
+            merchant = await tenant(request, key)
+            await app_container.guard.admit_feedback(
+                merchant, client_ip(request, app_container.settings.trusted_proxy_hops)
+            )
+        except AccessDenied as exc:
+            return _denied(exc)
+        entry = Feedback(
+            thread_id=body.thread_id, turn_id=body.turn_id, rating=body.rating, at=datetime.now(UTC)
+        )
+        try:
+            await app_container.feedback.record(merchant.publishable_key, entry)
+        except Exception:
+            log.exception("feedback store unavailable")
+            return JSONResponse(
+                {"code": "unavailable", "message": "Feedback couldn't be saved."},
+                status_code=503,
+                headers=_cors(origin),
+            )
+        return Response(status_code=204, headers=_cors(origin))
+
+    @app.get("/internal/v1/feedback")
+    async def feedback_summary(
+        request: Request, key: str, authorization: str | None = Header(default=None)
+    ) -> Response:
+        """A tenant's reply ratings: counts and the latest 100. Needs the admin token."""
+        admin = container(request).settings.admin_token
+        if admin is None:
+            return Response(status_code=404)
+        expected = f"Bearer {admin.get_secret_value()}"
+        if not authorization or not hmac.compare_digest(authorization, expected):
+            return JSONResponse({"code": "unauthorized"}, status_code=401)
+        summary = await container(request).feedback.summary(key)
+        return JSONResponse(
+            {
+                "up": summary.up,
+                "down": summary.down,
+                "recent": [f.model_dump(mode="json", by_alias=True) for f in summary.recent],
+            },
+            headers={"Cache-Control": "no-store"},
         )
 
     return app

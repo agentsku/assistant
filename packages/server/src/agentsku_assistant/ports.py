@@ -16,6 +16,7 @@ from .domain.models import (
     Cart,
     CatalogPage,
     CatalogQuery,
+    Feedback,
     GroundedSnippet,
     MerchantConfig,
     PolicyDocument,
@@ -192,6 +193,27 @@ class ThreadStore(Protocol):
     async def release(self, tenant: str, thread_id: str, token: str) -> None:
         """Let go of the thread, if `token` still holds it."""
         ...
+
+
+class FeedbackStore(Protocol):
+    """Shoppers' ratings of replies, per tenant."""
+
+    async def record(self, tenant: str, feedback: Feedback) -> None:
+        """Keep `feedback`; a second rating of the same reply replaces the first."""
+        ...
+
+    async def summary(self, tenant: str, limit: int = 100) -> FeedbackSummary:
+        """How many replies were rated up and down, and the latest `limit` ratings."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class FeedbackSummary:
+    """A tenant's reply ratings."""
+
+    up: int
+    down: int
+    recent: list[Feedback]
 
 
 class RateLimiter(Protocol):
