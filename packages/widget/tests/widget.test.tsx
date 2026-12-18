@@ -10,6 +10,7 @@ import { card, FakeTransport, remote } from "./fakes";
 afterEach(() => {
 	cleanup();
 	sessionStorage.clear();
+	localStorage.clear();
 });
 
 const config = (extra: Partial<PublicConfig> = {}) =>
@@ -248,6 +249,57 @@ describe("Widget", () => {
 		fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" });
 		expect(await screen.findByText(/Something went wrong/)).toBeTruthy();
 		expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+	});
+
+	it("greets in the page's language when the tenant wrote one", () => {
+		document.documentElement.lang = "ka";
+		try {
+			setup(undefined, {
+				content: {
+					greeting: "Hi!",
+					starterPrompts: ["Find runners"],
+					locales: { ka: { greeting: "გამარჯობა!", starterPrompts: ["სპორტული ფეხსაცმელი"] } },
+				},
+			});
+			expect(screen.getByText("გამარჯობა!")).toBeTruthy();
+			expect(screen.getByRole("button", { name: "სპორტული ფეხსაცმელი" })).toBeTruthy();
+			expect(screen.queryByText("Hi!")).toBeNull();
+		} finally {
+			document.documentElement.lang = "";
+		}
+	});
+
+	it("moves the launcher where the shopper drags it, without opening", async () => {
+		render(<Widget config={config()} transport={new FakeTransport()} />);
+		const launcher = screen.getByRole("button", { name: "Open shopping assistant" });
+		const at = { clientX: 990, clientY: 730, pointerId: 1, button: 0 };
+		fireEvent.pointerDown(launcher, at);
+		fireEvent.pointerMove(launcher, { ...at, clientX: 400, clientY: 330 });
+		fireEvent.pointerUp(launcher, { ...at, clientX: 100, clientY: 330 });
+		fireEvent.click(launcher);
+		expect(screen.queryByRole("dialog")).toBeNull();
+		const saved = JSON.parse(localStorage.getItem("asku:launcher:pk_test_shop") ?? "null");
+		expect(saved.side).toBe("left");
+		expect(saved.bottom).toBeGreaterThan(20);
+		await waitFor(() => expect(launcher.style.bottom).toBe(`${saved.bottom}px`));
+		expect(launcher.className).toContain("left-5");
+
+		// A press that doesn't travel is still a click.
+		fireEvent.pointerDown(launcher, at);
+		fireEvent.pointerUp(launcher, { ...at, clientX: 993 });
+		fireEvent.click(launcher);
+		expect(screen.getByRole("dialog")).toBeTruthy();
+	});
+
+	it("puts the launcher back where the shopper left it", () => {
+		localStorage.setItem(
+			"asku:launcher:pk_test_shop",
+			JSON.stringify({ side: "left", bottom: 300 }),
+		);
+		render(<Widget config={config()} transport={new FakeTransport()} />);
+		const launcher = screen.getByRole("button", { name: "Open shopping assistant" });
+		expect(launcher.style.bottom).toBe("300px");
+		expect(launcher.className).toContain("left-5");
 	});
 
 	it("starter prompts send immediately", async () => {

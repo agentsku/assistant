@@ -345,11 +345,17 @@ class PublicBranding(WireModel):
     show_powered_by: bool
 
 
-class PublicContent(WireModel):
-    """Content as the widget reads it."""
+class PublicLocalizedContent(WireModel):
+    """The greeting and starter prompts in one language, as the widget reads them."""
 
     greeting: str
     starter_prompts: list[str]
+
+
+class PublicContent(PublicLocalizedContent):
+    """Content as the widget reads it: the default locale's, and other languages' by code."""
+
+    locales: dict[str, PublicLocalizedContent]
 
 
 class PublicConfig(WireModel):
@@ -377,6 +383,13 @@ class PublicConfig(WireModel):
             content=PublicContent(
                 greeting=widget.content.greeting,
                 starter_prompts=list(widget.content.starter_prompts),
+                locales={
+                    code: PublicLocalizedContent(
+                        greeting=localized.greeting,
+                        starter_prompts=list(localized.starter_prompts),
+                    )
+                    for code, localized in widget.content.locales.items()
+                },
             ),
             support=SourceLink(title=support.label, url=support.url) if support else None,
         )

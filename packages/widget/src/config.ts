@@ -34,9 +34,9 @@ export interface WidgetConfig extends EmbedOptions {
 		launcherIconUrl: string | null;
 		showPoweredBy: boolean;
 	};
-	content: {
-		greeting: string;
-		starterPrompts: string[];
+	content: LocalizedContent & {
+		/** The greeting and prompts in other languages, by ISO 639 code. */
+		locales: Record<string, LocalizedContent>;
 	};
 	supportUrl: string | null;
 }
@@ -97,6 +97,28 @@ function text(value: unknown, max: number): string {
 	return typeof value === "string" ? value.trim().slice(0, max) : "";
 }
 
+/** The greeting and starter prompts in one language. */
+export interface LocalizedContent {
+	greeting: string;
+	starterPrompts: string[];
+}
+
+/** One language's greeting and starter prompts, each value checked. */
+function localized(value: unknown): LocalizedContent {
+	const c = (value && typeof value === "object" ? value : {}) as Partial<
+		Record<keyof LocalizedContent, unknown>
+	>;
+	return {
+		greeting: text(c.greeting, 160),
+		starterPrompts: Array.isArray(c.starterPrompts)
+			? c.starterPrompts
+					.filter((p): p is string => typeof p === "string" && p.trim() !== "")
+					.slice(0, 4)
+					.map((p) => p.trim().slice(0, 120))
+			: [],
+	};
+}
+
 /** The widget config: embed options plus the tenant's settings, each value checked. */
 export function resolveConfig(embed: EmbedOptions, remote: PublicConfig | null): WidgetConfig {
 	const a = remote?.appearance;
@@ -121,13 +143,13 @@ export function resolveConfig(embed: EmbedOptions, remote: PublicConfig | null):
 			showPoweredBy: b?.showPoweredBy !== false,
 		},
 		content: {
-			greeting: text(c?.greeting, 160),
-			starterPrompts: Array.isArray(c?.starterPrompts)
-				? c.starterPrompts
-						.filter((p): p is string => typeof p === "string" && p.trim() !== "")
-						.slice(0, 4)
-						.map((p) => p.trim().slice(0, 120))
-				: [],
+			...localized(c),
+			locales: Object.fromEntries(
+				Object.entries(c?.locales && typeof c.locales === "object" ? c.locales : {})
+					.filter(([code]) => /^[a-z]{2,3}$/.test(code))
+					.slice(0, 10)
+					.map(([code, value]) => [code, localized(value)]),
+			),
 		},
 		supportUrl: safeUrl(remote?.support?.url),
 	};

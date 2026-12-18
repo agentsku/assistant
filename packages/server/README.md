@@ -107,6 +107,7 @@ unknown keys are errors, text is trimmed, and every URL must be https.
 | `widget.branding.show_powered_by` | `true` | The "Powered by AgentSKU" line. |
 | `widget.content.greeting` | built-in | First message (at most 160 characters). |
 | `widget.content.starter_prompts` | `[]` | Up to 4 suggested questions (each at most 120 characters). |
+| `widget.content.locales` | `{}` | The greeting and starter prompts in other languages, keyed by ISO 639 code (`en`, `ka`), each with its own `greeting` and `starter_prompts`. The widget shows the set for the page's `lang` and falls back to the ones above, which are in `default_locale`. At most 10 languages. |
 
 ## Observability
 
