@@ -64,7 +64,7 @@ function ProductMedia({ product }: { product: Product }) {
 				e.preventDefault();
 				actions.openProduct(product);
 			}}
-			className="relative grid h-36 place-items-center overflow-hidden bg-raised"
+			className="relative grid h-36 cursor-pointer place-items-center overflow-hidden bg-raised"
 			aria-label={product.title}
 		>
 			<Card.Media
