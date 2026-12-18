@@ -51,12 +51,12 @@ class LinkedCarts(FakeCartPort):
 
 @asynccontextmanager
 async def shop(
-    *, carts: bool = False, handoff: bool = False
+    *, carts: bool = False, handoff: bool = False, catalog: FakeCatalogPort | None = None
 ) -> AsyncGenerator[tuple[UCPCatalogAdapter, UCPClient, MemoryCache]]:
     """A UCP store in process; `carts` serves the cart capability, `handoff` hands checkouts off
     to the store's own page (a continue_url) instead of taking payment."""
     agent = FakeAgentIdentity.create()
-    catalog = FakeCatalogPort()
+    catalog = catalog or FakeCatalogPort()
     app = MerchantApp(
         base_url=f"https://{HOST}",
         signer=LocalSigner.generate(kid="shop-key-1"),
@@ -94,7 +94,7 @@ async def test_capabilities_are_discovered_and_cached() -> None:
 
 async def test_search_maps_ucp_items_to_products() -> None:
     async with shop() as (adapter, _, _):
-        products = await adapter.search(HOST, CatalogQuery(query="sneakers"))
+        products = (await adapter.search(HOST, CatalogQuery(query="sneakers"))).products
         assert [p.title for p in products] == ["White Sneakers"]
         sneaker = products[0]
         assert sneaker.id == "prod-sneakers"
@@ -107,7 +107,7 @@ async def test_search_maps_ucp_items_to_products() -> None:
 async def test_max_price_filters_results() -> None:
     async with shop() as (adapter, _, _):
         query = CatalogQuery(query="sneakers", max_price_minor=5000, currency="USD")
-        assert await adapter.search(HOST, query) == []
+        assert (await adapter.search(HOST, query)).products == []
 
 
 async def test_lookup_returns_one_product_or_none() -> None:
@@ -211,9 +211,9 @@ async def test_buyer_context_overrides_the_deployment_default() -> None:
             "language": "en",
         }
         assert UCPCatalogAdapter(client, cache)._buyer_context(BuyerContext()) is None
-        assert await adapter.search(
-            HOST, CatalogQuery(query="sneakers"), BuyerContext(language="ka")
-        )
+        assert (
+            await adapter.search(HOST, CatalogQuery(query="sneakers"), BuyerContext(language="ka"))
+        ).products
 
 
 def target(variant: str, thread: str | None = "thread-0001") -> CheckoutTarget:
@@ -276,25 +276,51 @@ async def test_products_land_in_one_open_checkout_per_shopper_and_store() -> Non
 
 
 def test_only_whole_response_policies_reach_products() -> None:
-    from types import SimpleNamespace
+    from ucp.core import UCPPolicy, UCPResponse
 
     from agentsku_assistant.adapters.ucp_adapter import response_policies
     from agentsku_assistant.domain.models import StorePolicy
 
-    def policy(kind: str, text: str, *targets: str) -> SimpleNamespace:
-        return SimpleNamespace(type=kind, description=text, url=None, applies_to=targets)
-
-    response = SimpleNamespace(
+    response = UCPResponse(
+        data=(),
+        version="2026-08-25",
         policies=(
-            policy("dev.ucp.shopping.policy.return", "No returns. See https://shop.example/faq"),
-            policy("dev.ucp.shopping.policy.warranty", "2 years", "$.products[1]"),
-            policy("com.example.policy.blank", "   "),
-        )
+            UCPPolicy(
+                type="dev.ucp.shopping.policy.return",
+                description="No returns. See https://shop.example/faq",
+            ),
+            UCPPolicy(
+                type="dev.ucp.shopping.policy.warranty",
+                description="2 years",
+                applies_to=("$.products[1]",),
+            ),
+            UCPPolicy(type="com.example.policy.blank", description="   "),
+        ),
     )
     assert response_policies(response) == (
         StorePolicy(type="dev.ucp.shopping.policy.return", terms="No returns. See (link)"),
     )
-    assert response_policies(SimpleNamespace()) == ()
+    assert response_policies(UCPResponse(data=(), version="2026-08-25")) == ()
     assert StorePolicy(type="com.example.policy.customs", terms="x").kind == (
         "com.example.policy.customs"
     )
+
+
+async def test_store_policies_reach_products_through_ucp() -> None:
+    from agentsku_assistant.domain.models import StorePolicy
+
+    returns = {
+        "type": "dev.ucp.shopping.policy.return",
+        "description": {"plain": "Final sale."},
+    }
+
+    class TermsCatalog(FakeCatalogPort):
+        async def search(self, query: dict[str, Any], ctx: RequestContext) -> dict[str, Any]:
+            return await super().search(query, ctx) | {"policies": [returns]}
+
+    async with shop(catalog=TermsCatalog()) as (adapter, _, _):
+        products = (await adapter.search(HOST, CatalogQuery(query="sneakers"))).products
+        assert products
+        assert products[0].policies == (
+            StorePolicy(type="dev.ucp.shopping.policy.return", terms="Final sale."),
+        )

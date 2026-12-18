@@ -51,6 +51,9 @@ class ProductVariant(BaseModel, frozen=True):
     compare_at_minor: int | None = Field(default=None, ge=0)
     currency: str
     in_stock: bool = True
+    availability: str | None = None
+    """The store's availability status, e.g. "preorder" or "backorder" for a variant that can be
+    bought but ships later; None when the store gave none."""
 
 
 class StorePolicy(BaseModel, frozen=True):
@@ -94,6 +97,16 @@ class Product(BaseModel, frozen=True):
         pool = in_stock or list(self.variants)
         return min(pool, key=lambda v: v.price_minor) if pool else None
 
+    def later_shipping(self) -> tuple[str, ...]:
+        """The availability statuses of in-stock variants that ship later, such as "preorder" or
+        "backorder", in catalog order, each once."""
+        statuses = (
+            v.availability
+            for v in self.variants
+            if v.in_stock and v.availability and v.availability not in {"in_stock", "out_of_stock"}
+        )
+        return tuple(dict.fromkeys(statuses))
+
     def size_variants(self) -> dict[str, str]:
         """The first in-stock variant id for each size option value, in catalog order."""
         sizes: dict[str, str] = {}
@@ -121,6 +134,23 @@ class CatalogQuery(BaseModel, frozen=True):
     currency: str | None = None
     sort: Literal["relevance", "price_asc", "price_desc"] = "relevance"
     limit: int = Field(default=6, ge=1, le=20)
+    cursor: str | None = None
+    """Where to continue a previous search: the store's cursor for its next page."""
+
+
+class CatalogPage(BaseModel, frozen=True):
+    """One page of a catalog search, and the cursor of the next when there is one."""
+
+    products: list[Product]
+    next_cursor: str | None = None
+
+
+class MoreResults(BaseModel, frozen=True):
+    """A search with more results to show: its store, query and the cursor of the next page."""
+
+    store: str
+    query: CatalogQuery
+    cursor: str
 
 
 class BuyerContext(BaseModel, frozen=True):
@@ -373,6 +403,8 @@ class Thread(BaseModel):
     turns: list[Turn] = Field(default_factory=list)
     pending_connected_search: str | None = None
     """The query the assistant offered to search connected stores for, awaiting consent."""
+    more: MoreResults | None = None
+    """The latest search, when the store has more results for it."""
     shown: list[ShownProduct] = Field(default_factory=list)
     """Products shown as cards, oldest first, at most `MAX_SHOWN`. The turns keep only text, so
     this is how the model knows the ids of what the shopper saw in earlier turns."""

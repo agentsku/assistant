@@ -12,6 +12,7 @@ from pydantic import BaseModel
 from agentsku_assistant.domain.models import (
     FIT_METADATA_KEY,
     BuyerContext,
+    CatalogPage,
     CatalogQuery,
     Product,
     StoreCapabilities,
@@ -212,6 +213,30 @@ async def test_search_states_each_store_policy_once() -> None:
     assert "policies" not in runtime.results[0]["products"][0]
 
 
+async def test_show_more_continues_the_latest_search() -> None:
+    threads = MemoryThreads()
+    catalog = FakeCatalog(
+        {"shop.example": [product(f"p{i}", title=f"Runner {i}") for i in range(5)]}, page_size=2
+    )
+    first = ScriptedRuntime(script=[("search_catalog", {"query": "runner"})])
+    events = await run(service(first, catalog, threads=threads), "runners")
+    assert first.results[0]["more_results"] is True
+    assert "show_more" not in first.seen_tools
+    thread_id = events[-1].thread_id
+
+    second = ScriptedRuntime(script=[("show_more", {}), ("show_more", {})])
+    events = await run(service(second, catalog, threads=threads), "more please", thread_id)
+    assert "show_more" in second.seen_tools
+    assert [p["id"] for p in second.results[0]["products"]] == ["p2", "p3"]
+    assert [p["id"] for p in second.results[1]["products"]] == ["p4"]
+    assert "more_results" not in second.results[1]
+    assert catalog.searches[-1][1].cursor == "4"
+
+    third = ScriptedRuntime()
+    await run(service(third, catalog, threads=threads), "thanks", thread_id)
+    assert "show_more" not in third.seen_tools
+
+
 async def test_connected_search_declined() -> None:
     threads = MemoryThreads()
     catalog = FakeCatalog({"shop.example": []})
@@ -316,7 +341,7 @@ async def test_tool_failure_becomes_model_visible_error() -> None:
     class Down(FakeCatalog):
         async def search(
             self, store: str, query: CatalogQuery, buyer: BuyerContext | None = None
-        ) -> list[Product]:
+        ) -> CatalogPage:
             raise PortError("down")
 
     catalog = Down()

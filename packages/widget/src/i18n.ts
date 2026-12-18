@@ -12,6 +12,7 @@ const EN = {
 	inStockSizes: "Sizes in stock",
 	selectSize: "Select size",
 	outOfStock: "Out of stock",
+	availability: { preorder: "Preorder", backorder: "Backorder" } as Record<string, string>,
 	off: "off",
 	fit: {
 		true_to_size: "True to size",
@@ -60,6 +61,7 @@ const KA: Strings = {
 	inStockSizes: "მარაგში არსებული ზომები",
 	selectSize: "აირჩიეთ ზომა",
 	outOfStock: "მარაგში აღარ არის",
+	availability: { preorder: "წინასწარი შეკვეთა", backorder: "მარაგის მოლოდინში" },
 	off: "ფასდაკლება",
 	fit: {
 		true_to_size: "ზუსტად თავის ზომაზეა",

@@ -109,6 +109,17 @@ describe("Widget", () => {
 		expect(navigate).toHaveBeenCalledWith("https://shop.example/p/p1");
 	});
 
+	it("labels a product that ships later", async () => {
+		const transport = new FakeTransport([
+			{ type: "product_cards", items: [card({ availability: "preorder", badges: ["New"] })] },
+			{ type: "done", threadId: "t", usage: {} },
+		]);
+		setup(transport);
+		await ask("runners");
+		expect(screen.getByText("Preorder")).toBeTruthy();
+		expect(screen.getByText("New")).toBeTruthy();
+	});
+
 	it("never navigates to a URL that isn't https", async () => {
 		const transport = new FakeTransport([
 			{ type: "product_cards", items: [card({ url: "javascript:alert(1)" })] },

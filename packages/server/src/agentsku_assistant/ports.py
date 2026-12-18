@@ -13,6 +13,7 @@ from pydantic import BaseModel
 
 from .domain.models import (
     BuyerContext,
+    CatalogPage,
     CatalogQuery,
     GroundedSnippet,
     MerchantConfig,
@@ -47,8 +48,9 @@ class CatalogPort(Protocol):
 
     async def search(
         self, store: str, query: CatalogQuery, buyer: BuyerContext | None = None
-    ) -> list[Product]:
-        """Products matching `query`, at most `query.limit`, for `buyer` when known."""
+    ) -> CatalogPage:
+        """A page of products matching `query`, at most `query.limit`, for `buyer` when known,
+        continuing from `query.cursor`; with the next page's cursor when the store has more."""
         ...
 
     async def lookup(
