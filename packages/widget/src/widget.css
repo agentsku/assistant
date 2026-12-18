@@ -15,7 +15,12 @@
 	--color-fg-2: var(--asku-fg-2);
 	--color-muted: var(--asku-muted);
 	--color-line: var(--asku-line);
+	--color-accent-soft: var(--asku-accent-soft);
+	--color-card: var(--asku-card);
 	--radius-asku: 16px;
+	--radius-asku-lg: 24px;
+	--shadow-panel: var(--asku-shadow-panel);
+	--shadow-card: var(--asku-shadow-card);
 	--font-asku: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 
@@ -51,5 +56,39 @@
 @keyframes asku-fade {
 	from {
 		opacity: 0;
+	}
+}
+
+/* The message box: a soft accent glow while it has focus. Plain CSS, because Tailwind's colored
+   shadows rely on @property, which shadow roots don't support. */
+.asku-composer {
+	transition:
+		border-color 150ms ease-out,
+		box-shadow 150ms ease-out;
+}
+.asku-composer:focus-within {
+	border-color: var(--asku-accent);
+	box-shadow: 0 0 0 4px var(--asku-accent-soft);
+}
+
+/* A message or card arriving: a short rise and fade, so new content reads as new. */
+@keyframes asku-in {
+	from {
+		opacity: 0;
+		transform: translateY(6px);
+	}
+}
+
+/* The typing dots: each lifts in turn. */
+@keyframes asku-dot {
+	0%,
+	60%,
+	100% {
+		transform: translateY(0);
+		opacity: 0.45;
+	}
+	30% {
+		transform: translateY(-3px);
+		opacity: 1;
 	}
 }

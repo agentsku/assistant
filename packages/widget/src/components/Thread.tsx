@@ -3,6 +3,8 @@ import { useWidget } from "../context";
 import type { CardEvent } from "../protocol";
 import type { Message as ChatMessage, ChatState } from "../state/chat";
 import { ActivityStatus } from "./ActivityStatus";
+import { Avatar } from "./Avatar";
+import { ChevronIcon, SparkIcon } from "./icons";
 import { RichText } from "./RichText";
 
 /** A card in a message, drawn by the renderer registered for its type; unknown types draw nothing. */
@@ -18,41 +20,98 @@ function Message({ message, onRetry }: { message: ChatMessage; onRetry: () => vo
 	if (message.role === "user") {
 		const text = message.parts[0]?.kind === "text" ? message.parts[0].text : "";
 		return (
-			<div className="flex justify-end">
+			<div className="flex justify-end motion-safe:animate-[asku-in_180ms_ease-out]">
 				<p className="sr-only">{t.youSaid}:</p>
-				<div className="max-w-[85%] whitespace-pre-wrap break-words rounded-asku rounded-ee-sm border border-line bg-raised px-3 py-2 text-sm text-fg-2">
+				<div className="max-w-[82%] whitespace-pre-wrap break-words rounded-[20px] rounded-ee-md bg-brand px-3.5 py-2 text-sm text-on-brand">
 					{text}
 				</div>
 			</div>
 		);
 	}
+	if (message.parts.length === 0 && !message.error) return null;
 	return (
-		<div className="space-y-3 text-sm">
-			<p className="sr-only">{t.assistantSaid}:</p>
-			{message.parts.map((part, i) =>
-				part.kind === "text" ? (
-					// biome-ignore lint/suspicious/noArrayIndexKey: parts are append-only
-					<RichText key={i} text={part.text} />
-				) : (
-					// biome-ignore lint/suspicious/noArrayIndexKey: parts are append-only
-					<MessageCard key={i} card={part.card} />
-				),
-			)}
-			{message.error && (
-				<div className="flex items-center gap-3 rounded-asku border border-rose-400/50 bg-rose-500/10 px-3 py-2 text-xs">
-					<span className="flex-1">{message.error.message}</span>
-					{message.error.retryable && (
-						<button type="button" onClick={onRetry} className="font-semibold underline">
-							{t.retry}
-						</button>
-					)}
+		<div className="flex gap-2.5 motion-safe:animate-[asku-in_200ms_ease-out]">
+			<Avatar size={26} />
+			<div className="min-w-0 flex-1 space-y-3 pt-0.5 text-sm leading-relaxed text-fg-2">
+				<p className="sr-only">{t.assistantSaid}:</p>
+				{message.parts.map((part, i) =>
+					part.kind === "text" ? (
+						// biome-ignore lint/suspicious/noArrayIndexKey: parts are append-only
+						<RichText key={i} text={part.text} />
+					) : (
+						// biome-ignore lint/suspicious/noArrayIndexKey: parts are append-only
+						<div key={i} className="motion-safe:animate-[asku-in_240ms_ease-out]">
+							<MessageCard card={part.card} />
+						</div>
+					),
+				)}
+				{message.error && (
+					<div className="flex items-center gap-3 rounded-asku bg-rose-500/10 px-3 py-2.5 text-xs text-fg ring-1 ring-rose-500/25">
+						<span className="flex-1">{message.error.message}</span>
+						{message.error.retryable && (
+							<button
+								type="button"
+								onClick={onRetry}
+								className="rounded-full bg-surface px-3 py-1 font-semibold shadow-card"
+							>
+								{t.retry}
+							</button>
+						)}
+					</div>
+				)}
+			</div>
+		</div>
+	);
+}
+
+/** Before the first message: who the assistant is, its greeting, and questions to start with. */
+function Welcome({
+	greeting,
+	prompts,
+	onSend,
+}: {
+	greeting: string;
+	prompts: string[];
+	onSend: (text: string) => void;
+}) {
+	const { config, t } = useWidget();
+	return (
+		<div className="flex min-h-full flex-col justify-end gap-5 pb-1 motion-safe:animate-[asku-in_260ms_ease-out]">
+			<div className="flex flex-col items-center gap-3 px-2 pt-4 text-center">
+				<Avatar size={56} />
+				<div>
+					<p className="text-base font-semibold text-fg">{config.name || t.badge}</p>
+					<p className="mx-auto mt-1 max-w-[30ch] text-sm leading-relaxed text-muted">{greeting}</p>
 				</div>
+			</div>
+			{prompts.length > 0 && (
+				<ul className="grid gap-2">
+					{prompts.map((prompt) => (
+						<li key={prompt}>
+							<button
+								type="button"
+								onClick={() => onSend(prompt)}
+								className="group flex w-full items-center gap-3 rounded-asku bg-raised px-3 py-2.5 text-start text-sm text-fg-2 transition-colors hover:bg-accent-soft hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
+							>
+								<span className="grid size-7 shrink-0 place-items-center rounded-full bg-surface text-accent-text shadow-card">
+									<SparkIcon width={14} height={14} />
+								</span>
+								<span className="flex-1">{prompt}</span>
+								<ChevronIcon
+									width={16}
+									height={16}
+									className="shrink-0 text-muted transition-transform group-hover:translate-x-0.5"
+								/>
+							</button>
+						</li>
+					))}
+				</ul>
 			)}
 		</div>
 	);
 }
 
-/** The conversation: the greeting and starter prompts, then the messages and what is happening. */
+/** The conversation: the welcome and starter prompts, then the messages and what is happening. */
 export function Thread({
 	state,
 	onSend,
@@ -88,33 +147,20 @@ export function Thread({
 			aria-live="polite"
 		>
 			{state.messages.length === 0 ? (
-				<div className="space-y-4">
-					<p className="text-sm">{content.greeting || t.greeting}</p>
-					{content.starterPrompts.length > 0 && (
-						<ul className="flex flex-col items-start gap-2">
-							{content.starterPrompts.map((prompt) => (
-								<li key={prompt}>
-									<button
-										type="button"
-										onClick={() => onSend(prompt)}
-										className="rounded-full border border-line px-3 py-1.5 text-start text-xs hover:border-accent hover:text-accent-text"
-									>
-										{prompt}
-									</button>
-								</li>
-							))}
-						</ul>
-					)}
-				</div>
+				<Welcome
+					greeting={content.greeting || t.greeting}
+					prompts={content.starterPrompts}
+					onSend={onSend}
+				/>
 			) : (
-				<div className="space-y-4">
+				<div className="space-y-5">
 					{state.messages.map((m) => (
 						<Message key={m.id} message={m} onRetry={onRetry} />
 					))}
 				</div>
 			)}
 			{(state.status || waiting) && (
-				<div className="mt-3">
+				<div className="mt-4">
 					<ActivityStatus label={state.status ?? t.thinking} />
 				</div>
 			)}

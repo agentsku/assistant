@@ -2,6 +2,7 @@ import type { CSSProperties } from "react";
 import { type ReactNode, type Ref, useImperativeHandle, useRef } from "react";
 import { useWidget } from "../context";
 import { LAUNCHER_SIZE, type LauncherPlace } from "../place";
+import { Avatar } from "./Avatar";
 import { CloseIcon, RefreshIcon } from "./icons";
 import { useFocusTrap } from "./useFocusTrap";
 
@@ -33,8 +34,8 @@ export function Panel({
 	const frame = mobile
 		? config.appearance.mobileMode === "fullscreen"
 			? "inset-0 h-dvh"
-			: "inset-x-0 bottom-0 h-[85dvh] rounded-t-asku"
-		: `${place.side === "left" ? "left-5" : "right-5"} w-[min(25rem,calc(100vw-2.5rem))] rounded-asku ${desktop.className}`;
+			: "inset-x-0 bottom-0 h-[85dvh] rounded-t-asku-lg"
+		: `${place.side === "left" ? "left-5" : "right-5"} w-[min(25rem,calc(100vw-2.5rem))] rounded-asku-lg ${desktop.className}`;
 
 	return (
 		<>
@@ -51,29 +52,27 @@ export function Panel({
 				aria-modal={mobile}
 				aria-label={title}
 				style={mobile ? undefined : desktop.style}
-				className={`fixed z-2147483002 flex flex-col overflow-hidden bg-surface text-fg shadow-2xl shadow-black/25 ring-1 ring-line motion-safe:animate-[asku-rise_180ms_ease-out] ${frame}`}
+				className={`fixed z-2147483002 flex flex-col overflow-hidden bg-surface text-fg shadow-panel motion-safe:animate-[asku-rise_200ms_cubic-bezier(0.2,0,0,1)] ${frame}`}
 			>
-				<header className="flex items-center gap-3 border-b border-line bg-header px-4 py-3 text-fg">
-					{config.branding.logoUrl ? (
-						<img
-							src={config.branding.logoUrl}
-							alt=""
-							className="h-7 w-auto max-w-24 object-contain"
+				<header className="flex items-center gap-3 border-b border-line bg-surface px-4 py-3 text-fg">
+					<span className="relative">
+						<Avatar size={38} />
+						{/* Online: the assistant answers at once. */}
+						<span
+							aria-hidden
+							className="absolute -end-0.5 -bottom-0.5 size-3 rounded-full border-2 border-[var(--asku-surface)] bg-emerald-500"
 						/>
-					) : null}
+					</span>
 					<div className="min-w-0 flex-1">
-						<p className="truncate text-sm font-semibold">{title}</p>
-						<p className="flex items-center gap-1.5 text-[11px] text-muted">
-							<span className="size-1.5 rounded-full bg-brand" aria-hidden />
-							{t.badge}
-						</p>
+						<p className="truncate text-[15px] font-semibold leading-tight">{title}</p>
+						<p className="mt-0.5 truncate text-xs text-muted">{t.badge}</p>
 					</div>
 					<button
 						type="button"
 						onClick={onReset}
 						aria-label={t.newChat}
 						title={t.newChat}
-						className="grid size-8 place-items-center rounded-full hover:bg-line"
+						className="grid size-9 place-items-center rounded-full text-muted transition-colors hover:bg-raised hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
 					>
 						<RefreshIcon width={18} height={18} />
 					</button>
@@ -81,7 +80,7 @@ export function Panel({
 						type="button"
 						onClick={onClose}
 						aria-label={t.close}
-						className="grid size-8 place-items-center rounded-full hover:bg-line"
+						className="grid size-9 place-items-center rounded-full text-muted transition-colors hover:bg-raised hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
 					>
 						<CloseIcon />
 					</button>

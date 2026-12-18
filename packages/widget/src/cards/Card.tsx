@@ -30,7 +30,7 @@ function Root({
 	children: ReactNode;
 }) {
 	return (
-		<Element className={`overflow-hidden rounded-asku border border-line bg-raised ${className}`}>
+		<Element className={`overflow-hidden rounded-asku bg-card text-fg shadow-card ${className}`}>
 			{children}
 		</Element>
 	);
@@ -67,7 +67,7 @@ function Media({
 
 /** The padded column under the media. */
 function Body({ className = "", children }: { className?: string; children: ReactNode }) {
-	return <div className={`flex flex-col gap-2 p-3 ${className}`}>{children}</div>;
+	return <div className={`flex flex-col gap-2.5 p-3.5 ${className}`}>{children}</div>;
 }
 
 /** A small line above the title (a brand, a subtitle), then the title. */
@@ -82,8 +82,16 @@ function Heading({
 }) {
 	return (
 		<div>
-			{eyebrow && <p className={`text-xs text-muted ${clamp ? "truncate" : ""}`}>{eyebrow}</p>}
-			<h3 className={`font-semibold leading-snug ${clamp ? "line-clamp-2 text-sm" : ""}`}>
+			{eyebrow && (
+				<p
+					className={`text-[11px] font-semibold uppercase tracking-wide text-muted ${clamp ? "truncate" : ""}`}
+				>
+					{eyebrow}
+				</p>
+			)}
+			<h3
+				className={`mt-0.5 font-semibold leading-snug text-fg ${clamp ? "line-clamp-2 text-sm" : ""}`}
+			>
 				{title}
 			</h3>
 		</div>
@@ -96,7 +104,10 @@ function Badges({ items }: { items: string[] }) {
 	return (
 		<ul className="flex flex-wrap gap-1">
 			{items.map((b) => (
-				<li key={b} className="rounded-full border border-line px-2 py-0.5 text-[11px]">
+				<li
+					key={b}
+					className="rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-medium text-accent-text"
+				>
 					{b}
 				</li>
 			))}
@@ -139,7 +150,7 @@ function Sources({ sources }: { sources: SourceLink[] }) {
 	});
 	if (safe.length === 0) return null;
 	return (
-		<div className="mt-2 text-xs text-muted">
+		<div className="mt-1 border-t border-line pt-2.5 text-xs text-muted">
 			<span className="font-medium">{t.sources}: </span>
 			{safe.map((s, i) => (
 				<span key={s.url}>
@@ -163,6 +174,6 @@ function Sources({ sources }: { sources: SourceLink[] }) {
  * each adds its own size (gap, padding, text).
  */
 export const outlineAction =
-	"inline-flex items-center rounded-asku border border-accent-text font-medium text-accent-text hover:bg-accent hover:text-on-accent focus-visible:outline-2 focus-visible:outline-accent";
+	"inline-flex items-center rounded-full bg-accent-soft font-semibold text-accent-text transition-colors hover:bg-accent hover:text-on-accent focus-visible:outline-2 focus-visible:outline-accent";
 
 export const Card = { Root, Media, Body, Heading, Badges, Fields, Actions, Sources };

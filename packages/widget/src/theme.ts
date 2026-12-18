@@ -104,6 +104,15 @@ export function themeVars(config: WidgetConfig, dark: boolean): Record<string, s
 		"--asku-fg-2": p.fg2,
 		"--asku-muted": p.muted,
 		"--asku-line": p.line,
+		// A wash of the accent for selected and hovered surfaces, and the panel's and cards' depth.
+		"--asku-card": dark ? p.raised : p.surface,
+		"--asku-accent-soft": `color-mix(in srgb, ${accent} ${dark ? 16 : 9}%, ${p.surface})`,
+		"--asku-shadow-panel": dark
+			? "0 0 0 1px rgb(255 255 255 / 0.06), 0 28px 70px -12px rgb(0 0 0 / 0.65)"
+			: "0 0 0 1px rgb(11 15 25 / 0.06), 0 28px 70px -18px rgb(11 15 25 / 0.32), 0 8px 24px -12px rgb(11 15 25 / 0.12)",
+		"--asku-shadow-card": dark
+			? "0 0 0 1px rgb(255 255 255 / 0.06)"
+			: "0 0 0 1px rgb(11 15 25 / 0.06), 0 6px 18px -12px rgb(11 15 25 / 0.25)",
 		"--asku-offset-bottom": config.appearance.offsetBottom,
 		"color-scheme": dark ? "dark" : "light",
 	};

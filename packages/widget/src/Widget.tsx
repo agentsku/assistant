@@ -172,10 +172,10 @@ export function Widget({
 						onReset={chat.reset}
 					>
 						<Thread state={chat.state} onSend={send} onRetry={chat.retry} />
-						{config.branding.showPoweredBy && (
-							<p className="text-center text-[10px] text-muted">{t.poweredBy}</p>
-						)}
 						<Composer ref={input} running={chat.state.running} onSend={send} onStop={chat.stop} />
+						<p className="pb-[max(0.5rem,env(safe-area-inset-bottom))] text-center text-[10px] text-muted">
+							{config.branding.showPoweredBy ? t.poweredBy : null}
+						</p>
 					</Panel>
 				)}
 				{!(open && mobile) && (
