@@ -246,3 +246,25 @@ def test_telemetry_is_off_unless_configured() -> None:
     assert SENTRY_DATA_COLLECTION.get("gen_ai") == {"inputs": False, "outputs": False}
     assert SENTRY_DATA_COLLECTION.get("http_bodies") == []
     assert SENTRY_DATA_COLLECTION.get("stack_frame_variables") is False
+
+
+def test_the_agent_model_falls_back_in_order(monkeypatch: pytest.MonkeyPatch) -> None:
+    from google import genai
+    from pydantic_ai.models.fallback import FallbackModel
+    from pydantic_ai.models.google import GoogleModel
+    from pydantic_ai.providers.google import GoogleProvider
+
+    from agentsku_assistant.container import agent_model
+    from agentsku_assistant.settings import Settings
+
+    provider = GoogleProvider(client=genai.Client(api_key="test"))
+    single = agent_model(Settings(agent_model="gemini-a"), provider)
+    assert isinstance(single, GoogleModel)
+    assert single.model_name == "gemini-a"
+
+    monkeypatch.setenv("ASKU_AGENT_FALLBACK_MODELS", "gemini-b, gemini-c")
+    settings = Settings(agent_model="gemini-a")
+    assert settings.agent_fallback_models == ["gemini-b", "gemini-c"]
+    chained = agent_model(settings, provider)
+    assert isinstance(chained, FallbackModel)
+    assert [m.model_name for m in chained.models] == ["gemini-a", "gemini-b", "gemini-c"]
