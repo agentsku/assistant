@@ -208,6 +208,7 @@ disabled it, and its per-turn `applies` check passes.
 | `research_reviews` | research port | grounded review consensus; review counts kept only if quoted verbatim by a source; cached 30 days |
 | `research_model_sizing` | research port | store fit data first (product metadata `dev.agentsku.fit`: `{"verdict": "runs_small", "magnitude": "half_size"}`), then grounded fit search; cached 30 days when unconstrained |
 | `search_connected_stores` | the turn after a zero-hit search offered it | parallel UCP search across vetted stores, 3.5 s per store |
+| `ask_store` | `dev.ucp.common.ask` + ask port | the store's own answer to a question (UCP Ask), continuing the same conversation on follow-ups; links replaced |
 | `get_support_answer` | support port | ranked passages from `llms.txt` and policy pages, plus the human-support button |
 | `request_human` | a support contact | shows the human-support button |
 

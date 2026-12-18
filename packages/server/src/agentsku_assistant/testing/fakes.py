@@ -23,6 +23,7 @@ from ..domain.models import (
     ReviewSummary,
     SizeAdvice,
     Source,
+    StoreAnswer,
     StoreCapabilities,
     StorePolicy,
     SupportContact,
@@ -294,3 +295,25 @@ class ScriptedRuntime:
         usage.requests += 1
         for chunk in self.reply:
             yield chunk
+
+
+@dataclass
+class FakeAsk:
+    """AskPort that answers every question the same way and records what it was asked."""
+
+    answer: str = "We ship to Georgia within 10 days."
+    asked: list[tuple[str, str, str | None, str | None]] = field(default_factory=list)
+    """(store, question, product_id, conversation_id) per question."""
+
+    async def ask(
+        self,
+        store: str,
+        question: str,
+        *,
+        product_id: str | None = None,
+        conversation_id: str | None = None,
+        buyer: BuyerContext | None = None,
+    ) -> StoreAnswer:
+        """The fixed answer, in conversation "conv-1"."""
+        self.asked.append((store, question, product_id, conversation_id))
+        return StoreAnswer(text=self.answer, conversation_id="conv-1")

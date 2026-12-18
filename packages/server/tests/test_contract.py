@@ -5,11 +5,18 @@ from typing import Any, Literal
 import pytest
 from pydantic import BaseModel
 
-from agentsku_assistant.domain.models import CatalogQuery, MoreResults, Thread
+from agentsku_assistant.domain.models import (
+    Capability,
+    CatalogQuery,
+    MoreResults,
+    StoreCapabilities,
+    Thread,
+)
 from agentsku_assistant.ports import ToolSpec
 from agentsku_assistant.schemas import CardEvent, TextDeltaEvent, WireModel
 from agentsku_assistant.testing import (
     ContractViolation,
+    FakeAsk,
     FakeCatalog,
     FakeResearch,
     FakeSupport,
@@ -40,6 +47,13 @@ CASES: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {
     ),
     "get_support_answer": ({"support": FakeSupport()}, {"question": "shipping to Georgia"}),
     "request_human": ({}, {}),
+    "ask_store": (
+        {
+            "ask": FakeAsk(),
+            "capabilities": StoreCapabilities.of(Capability.CATALOG, Capability.ASK),
+        },
+        {"question": "Do you ship to Georgia?"},
+    ),
     "show_more": (
         {
             "thread": Thread(

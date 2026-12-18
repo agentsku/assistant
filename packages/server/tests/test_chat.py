@@ -237,6 +237,31 @@ async def test_show_more_continues_the_latest_search() -> None:
     assert "show_more" not in third.seen_tools
 
 
+async def test_store_questions_continue_one_conversation() -> None:
+    from agentsku_assistant.domain.models import Capability, StoreCapabilities
+    from agentsku_assistant.testing import FakeAsk
+
+    ask, threads = FakeAsk(), MemoryThreads()
+    catalog = FakeCatalog(
+        {"shop.example": [product()]},
+        caps=StoreCapabilities.of(Capability.CATALOG, Capability.ASK),
+    )
+    asked = ScriptedRuntime(script=[("ask_store", {"question": "Do you ship to Georgia?"})])
+    svc = ChatService(
+        runtime=asked,
+        registry=default_registry(),
+        ports=Ports(catalog=catalog, cache=MemoryCache(), ask=ask),
+        threads=threads,
+    )
+    events = await run(svc, "shipping?")
+    assert asked.results[0] == {"store_answer": "We ship to Georgia within 10 days."}
+    follow_up = replace(
+        svc, runtime=ScriptedRuntime(script=[("ask_store", {"question": "And to Armenia?"})])
+    )
+    await run(follow_up, "armenia?", events[-1].thread_id)
+    assert [conversation for *_, conversation in ask.asked] == [None, "conv-1"]
+
+
 async def test_connected_search_declined() -> None:
     threads = MemoryThreads()
     catalog = FakeCatalog({"shop.example": []})
