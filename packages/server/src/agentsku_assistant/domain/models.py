@@ -127,8 +127,15 @@ class ReviewSummary(BaseModel, frozen=True):
     sources: tuple[Source, ...] = ()
 
 
+FIT_METADATA_KEY = "dev.agentsku.fit"
+"""The product metadata key under which a store supplies `FitData`, e.g.
+{"dev.agentsku.fit": {"verdict": "runs_small", "magnitude": "half_size"}}. Store metadata keeps only
+reverse-domain keys (see `policies.store_metadata`), so it can't be a bare "fit"."""
+
+
 class FitData(BaseModel, frozen=True):
-    """Pre-computed fit metadata a store or enrichment adapter may supply."""
+    """Pre-computed fit metadata a store or enrichment adapter may supply, under
+    `FIT_METADATA_KEY`."""
 
     verdict: FitVerdict
     magnitude: FitMagnitude = "none"

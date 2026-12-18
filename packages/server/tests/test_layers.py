@@ -95,6 +95,7 @@ def test_domain_imports_only_stdlib_and_pydantic() -> None:
                     "collections",
                     "urllib",
                     "datetime",
+                    "hashlib",
                 }, f"{path.name} imports {module}"
             else:
                 assert resolve(path, module, level).startswith("domain"), (

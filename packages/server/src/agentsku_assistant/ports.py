@@ -137,6 +137,15 @@ class ThreadStore(Protocol):
         """Persist `thread` for `ttl` after its latest turn."""
         ...
 
+    async def claim(self, tenant: str, thread_id: str, ttl: timedelta) -> str | None:
+        """Hold the thread for one turn: a token to release it with, or None when another turn
+        holds it. The hold lapses after `ttl` if never released."""
+        ...
+
+    async def release(self, tenant: str, thread_id: str, token: str) -> None:
+        """Let go of the thread, if `token` still holds it."""
+        ...
+
 
 class RateLimiter(Protocol):
     """A distributed sliding-window limiter."""

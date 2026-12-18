@@ -38,6 +38,8 @@ from ..domain.models import Turn
 from ..ports import RunInfo, ToolSpec, TurnLimitExceeded, Usage
 
 _LABEL = re.compile(r"[^a-z0-9_-]+")
+AGENT_NAME = "shopping_assistant"
+"""The agent's name, labelling its run spans in traces."""
 
 
 def to_history(turns: Sequence[Turn]) -> list[ModelMessage]:
@@ -103,7 +105,7 @@ class PydanticAIRuntime:
     ) -> None:
         """Use `model` within the per-turn limits. `instrumentation` enables OpenTelemetry spans;
         `billing_labels` adds per-tenant GCP labels (Vertex AI only)."""
-        self._agent: Agent[None, str] = Agent(model, output_type=str)
+        self._agent: Agent[None, str] = Agent(model, output_type=str, name=AGENT_NAME)
         if instrumentation is not None:
             self._agent.instrument = instrumentation
         self._limits = UsageLimits(

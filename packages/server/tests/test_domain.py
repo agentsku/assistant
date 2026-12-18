@@ -225,6 +225,15 @@ def test_agent_text_is_trimmed_and_links_are_https_only() -> None:
             merchant(**bad)
 
 
+def test_policy_cache_is_per_set_of_policy_pages() -> None:
+    from agentsku_assistant.domain import keys
+
+    a = keys.policy_docs("Shop.example", ["https://shop.example/returns"])
+    assert a == keys.policy_docs("shop.example", ("https://shop.example/returns",))
+    assert a != keys.policy_docs("shop.example", ["https://shop.example/shipping"])
+    assert a != keys.policy_docs("shop.example")
+
+
 def test_product_extensions_must_be_json() -> None:
     import pytest
     from pydantic import ValidationError

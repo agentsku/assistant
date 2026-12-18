@@ -78,7 +78,7 @@ class HttpSupportAdapter:
 
     async def documents(self, merchant: MerchantConfig) -> list[PolicyDocument]:
         """The merchant's policy texts; pages that fail to load are skipped."""
-        key = keys.policy_docs(merchant.store_domain)
+        key = keys.policy_docs(merchant.store_domain, merchant.policy_urls)
         cached = await self._cache.get(key)
         if cached is not None:
             try:

@@ -3,6 +3,7 @@
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
+from datetime import timedelta
 from importlib.metadata import entry_points
 
 import httpx2
@@ -23,6 +24,7 @@ from .adapters.telemetry import agent_instrumentation
 from .adapters.tenants import StaticTenantDirectory
 from .adapters.ucp_adapter import UCPCatalogAdapter
 from .checkout import CheckoutService
+from .domain import keys
 from .hooks import Hooks
 from .middleware.access import AccessGuard
 from .orchestrator import ChatService
@@ -150,6 +152,9 @@ async def build(settings: Settings, stack: AsyncExitStack) -> Container:
             registry=ext.tools,
             ports=Ports(catalog=catalog, cache=cache, research=research, support=support),
             threads=RedisThreadStore(redis),
+            thread_hold=max(
+                keys.THREAD_LOCK_TTL, timedelta(seconds=2 * settings.turn_timeout_seconds)
+            ),
             hooks=ext.hooks,
         )
 

@@ -2,6 +2,8 @@
 a Redis instance with other services without collisions.
 """
 
+import hashlib
+from collections.abc import Iterable
 from datetime import timedelta
 
 PREFIX = "asku"
@@ -10,6 +12,8 @@ UCP_PROFILE_TTL = timedelta(hours=1)
 UCP_UNREACHABLE_TTL = timedelta(seconds=60)
 RESEARCH_TTL = timedelta(days=30)
 THREAD_TTL = timedelta(hours=24)
+THREAD_LOCK_TTL = timedelta(minutes=2)
+"""How long a turn holds its thread at most, should it never release it (a crashed replica)."""
 RATE_LIMIT_WINDOW = timedelta(minutes=1)
 POLICY_DOCS_TTL = timedelta(hours=1)
 
@@ -39,11 +43,18 @@ def thread(tenant: str, thread_id: str) -> str:
     return f"{PREFIX}:thread:{tenant}:{thread_id}"
 
 
+def thread_lock(tenant: str, thread_id: str) -> str:
+    """Held while a turn runs on a thread, so two turns never interleave on one history."""
+    return f"{PREFIX}:thread-lock:{tenant}:{thread_id}"
+
+
 def rate_limit(publishable_key: str, client: str, scope: str = "chat") -> str:
     """The sliding window for one publishable key, client IP and endpoint scope."""
     return f"{PREFIX}:ratelimit:{scope}:{publishable_key}:{client}"
 
 
-def policy_docs(domain: str) -> str:
-    """A store's fetched llms.txt and policy pages."""
-    return f"{PREFIX}:policy:{_part(domain)}"
+def policy_docs(domain: str, urls: Iterable[str] = ()) -> str:
+    """A store's fetched llms.txt and the policy pages `urls`. The pages are part of the key, so
+    tenants of one store that configure different pages don't read each other's."""
+    pages = hashlib.sha256("\n".join(sorted(set(urls))).encode()).hexdigest()[:16]
+    return f"{PREFIX}:policy:{_part(domain)}:{pages}"

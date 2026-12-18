@@ -2,6 +2,7 @@
 calls.
 """
 
+import secrets
 from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass, field
 from datetime import timedelta
@@ -125,6 +126,7 @@ class MemoryThreads:
     """ThreadStore in a dict."""
 
     data: dict[tuple[str, str], str] = field(default_factory=dict)
+    holds: dict[tuple[str, str], str] = field(default_factory=dict)
 
     async def load(self, tenant: str, thread_id: str) -> Thread | None:
         """The saved thread, or None."""
@@ -134,6 +136,19 @@ class MemoryThreads:
     async def save(self, thread: Thread, ttl: timedelta) -> None:
         """Save `thread` as JSON; the TTL is ignored."""
         self.data[(thread.tenant, thread.id)] = thread.model_dump_json()
+
+    async def claim(self, tenant: str, thread_id: str, ttl: timedelta) -> str | None:
+        """A token, or None while the thread is held; holds never lapse."""
+        if (tenant, thread_id) in self.holds:
+            return None
+        token = secrets.token_hex(8)
+        self.holds[(tenant, thread_id)] = token
+        return token
+
+    async def release(self, tenant: str, thread_id: str, token: str) -> None:
+        """Drop the hold if `token` owns it."""
+        if self.holds.get((tenant, thread_id)) == token:
+            del self.holds[(tenant, thread_id)]
 
 
 @dataclass
