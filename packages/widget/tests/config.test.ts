@@ -64,8 +64,27 @@ describe("resolveConfig", () => {
 			offsetBottom: "90px",
 			mobileMode: "fullscreen",
 		});
-		expect(config.content).toEqual({ greeting: "Hi!", starterPrompts: ["a", "b"] });
+		expect(config.content).toEqual({ greeting: "Hi!", starterPrompts: ["a", "b"], locales: {} });
 		expect(config.supportUrl).toBe("https://t.me/help");
+	});
+
+	it("keeps the greeting and prompts in other languages, checked like the default", () => {
+		const config = resolveConfig(
+			{ key: "pk_test_x", apiBase: DEFAULT_API },
+			remote({
+				content: {
+					greeting: "გამარჯობა!",
+					starterPrompts: ["ზომა?"],
+					locales: {
+						en: { greeting: "Hi!", starterPrompts: ["Size?", "", "a", "b", "c", "d"] },
+						"not a code": { greeting: "x", starterPrompts: [] },
+					},
+				},
+			}),
+		);
+		expect(config.content.locales).toEqual({
+			en: { greeting: "Hi!", starterPrompts: ["Size?", "a", "b", "c"] },
+		});
 	});
 
 	it("defaults to the AgentSKU dark theme without settings", () => {

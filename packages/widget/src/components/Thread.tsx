@@ -62,7 +62,9 @@ export function Thread({
 	onSend: (text: string) => void;
 	onRetry: () => void;
 }) {
-	const { config, t } = useWidget();
+	const { config, t, language } = useWidget();
+	// The page's language when the tenant wrote it, else the default locale's text.
+	const content = config.content.locales[language] ?? config.content;
 	const viewport = useRef<HTMLDivElement>(null);
 	const pinned = useRef(true);
 
@@ -87,10 +89,10 @@ export function Thread({
 		>
 			{state.messages.length === 0 ? (
 				<div className="space-y-4">
-					<p className="text-sm">{config.content.greeting || t.greeting}</p>
-					{config.content.starterPrompts.length > 0 && (
+					<p className="text-sm">{content.greeting || t.greeting}</p>
+					{content.starterPrompts.length > 0 && (
 						<ul className="flex flex-col items-start gap-2">
-							{config.content.starterPrompts.map((prompt) => (
+							{content.starterPrompts.map((prompt) => (
 								<li key={prompt}>
 									<button
 										type="button"

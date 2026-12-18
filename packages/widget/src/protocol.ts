@@ -135,7 +135,12 @@ export interface PublicConfig {
 		mobileMode: "sheet" | "fullscreen";
 	};
 	branding: { logoUrl: string | null; launcherIconUrl: string | null; showPoweredBy: boolean };
-	content: { greeting: string; starterPrompts: string[] };
+	content: {
+		greeting: string;
+		starterPrompts: string[];
+		/** The same text in other languages, by ISO 639 code. */
+		locales?: Record<string, { greeting: string; starterPrompts: string[] }>;
+	};
 	support: SourceLink | null;
 }
 

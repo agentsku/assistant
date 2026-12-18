@@ -68,7 +68,10 @@ def build_container(
         [
             merchant(
                 rate_limit_per_minute=rate_limit,
-                widget={"appearance": {"accent": "#ff5500"}, "content": {"greeting": "Hi!"}},
+                widget={
+                    "appearance": {"accent": "#ff5500"},
+                    "content": {"greeting": "Hi!", "locales": {"ka": {"greeting": "გამარჯობა!"}}},
+                },
             )
         ]
     )
@@ -224,7 +227,11 @@ async def test_public_config(client: httpx2.AsyncClient) -> None:
         "mobileMode": "sheet",
     }
     assert body["branding"]["showPoweredBy"] is True
-    assert body["content"] == {"greeting": "Hi!", "starterPrompts": []}
+    assert body["content"] == {
+        "greeting": "Hi!",
+        "starterPrompts": [],
+        "locales": {"ka": {"greeting": "გამარჯობა!", "starterPrompts": []}},
+    }
     assert body["support"]["url"] == "https://t.me/shop_support"
 
 

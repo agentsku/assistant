@@ -179,10 +179,14 @@ def test_widget_settings_are_validated_on_save() -> None:
         {
             "appearance": {"mode": "light", "accent": "#00A870", "offset_bottom": 90},
             "branding": {"logo_url": "https://shop.example/logo.svg"},
-            "content": {"starter_prompts": ["Find sneakers"]},
+            "content": {
+                "starter_prompts": ["Find sneakers"],
+                "locales": {"ka": {"greeting": "გამარჯობა!", "starter_prompts": ["სპორტული"]}},
+            },
         }
     )
     assert ok.appearance.accent == "#00A870"
+    assert ok.content.locales["ka"].starter_prompts == ("სპორტული",)
     for bad in (
         {"appearance": {"accent": "red; x"}},
         {"appearance": {"offset_bottom": 999}},
@@ -190,6 +194,8 @@ def test_widget_settings_are_validated_on_save() -> None:
         {"branding": {"launcher_icon_url": "http://insecure.example/i.png"}},
         {"content": {"greeting": "x" * 161}},
         {"content": {"starter_prompts": ["a", "b", "c", "d", "e"]}},
+        {"content": {"locales": {"Georgian": {"greeting": "Hi"}}}},
+        {"content": {"locales": {"ka": {"greeting": "x" * 161}}}},
     ):
         with pytest.raises(ValidationError):
             WidgetSettings.model_validate(bad)

@@ -213,13 +213,26 @@ class Branding(BaseModel, frozen=True, extra="forbid"):
     show_powered_by: bool = True
 
 
-class Content(BaseModel, frozen=True, extra="forbid"):
-    """What the widget says before the shopper does."""
+class LocalizedContent(BaseModel, frozen=True, extra="forbid"):
+    """What the widget says before the shopper does, in one language."""
 
     greeting: Annotated[Text, Field(max_length=160)] = ""
     starter_prompts: tuple[Annotated[Text, Field(min_length=1, max_length=120)], ...] = Field(
         default=(), max_length=4
     )
+
+
+type LanguageCode = Annotated[str, Field(pattern=r"^[a-z]{2,3}$")]
+"""An ISO 639 language code, as the widget reads it from the page's `lang`: "en", "ka"."""
+
+
+class Content(LocalizedContent, frozen=True, extra="forbid"):
+    """What the widget says before the shopper does: the greeting and prompts in the default
+    locale, and the same in other languages under `locales`. The widget shows the set for the page's
+    language and falls back to the default one.
+    """
+
+    locales: dict[LanguageCode, LocalizedContent] = Field(default_factory=dict, max_length=10)
 
 
 class WidgetSettings(BaseModel, frozen=True, extra="forbid"):
