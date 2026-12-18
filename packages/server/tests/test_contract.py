@@ -16,6 +16,7 @@ from agentsku_assistant.ports import ToolSpec
 from agentsku_assistant.schemas import CardEvent, TextDeltaEvent, WireModel
 from agentsku_assistant.testing import (
     ContractViolation,
+    FakeAsk,
     FakeCarts,
     FakeCatalog,
     FakeResearch,
@@ -53,6 +54,13 @@ CASES: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {
             "capabilities": StoreCapabilities.of(Capability.CATALOG, Capability.CART),
         },
         {"action": "add", "variant_id": "p1-43"},
+    ),
+    "ask_store": (
+        {
+            "ask": FakeAsk(),
+            "capabilities": StoreCapabilities.of(Capability.CATALOG, Capability.ASK),
+        },
+        {"question": "Do you ship to Georgia?"},
     ),
     "show_more": (
         {

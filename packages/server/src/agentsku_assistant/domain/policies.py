@@ -31,10 +31,15 @@ POLICY_MAX_CHARS = 600
 """The longest policy summary the model is given."""
 
 
+def without_links(text: str) -> str:
+    """`text` with its links replaced by "(link)" and whitespace collapsed: links go to the
+    shopper in cards, never to the model."""
+    return " ".join(_URL_TEXT.sub("(link)", text).split())
+
+
 def policy_terms(text: str) -> str:
-    """A store policy's summary as the model may read it: links replaced, since links go to the
-    shopper in cards, never to the model, and the length bounded."""
-    return " ".join(_URL_TEXT.sub("(link)", text).split())[:POLICY_MAX_CHARS]
+    """A store policy's summary as the model may read it: without links, length bounded."""
+    return without_links(text)[:POLICY_MAX_CHARS]
 
 
 def safe_https_url(url: object) -> str | None:

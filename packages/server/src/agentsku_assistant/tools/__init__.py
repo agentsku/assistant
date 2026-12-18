@@ -1,5 +1,6 @@
 """Capability-driven tool plugins and their registry."""
 
+from .ask import AskStore
 from .cart import ManageCart
 from .catalog import LookupProduct, SearchCatalog, ShowMore
 from .connected import SearchConnectedStores
@@ -9,6 +10,7 @@ from .research import ResearchModelSizing, ResearchReviews
 from .support import GetSupportAnswer, RequestHuman
 
 __all__ = [
+    "AskStore",
     "GetSupportAnswer",
     "LookupProduct",
     "ManageCart",
@@ -39,6 +41,7 @@ def default_registry() -> ToolRegistry:
             ResearchReviews(),
             ResearchModelSizing(),
             SearchConnectedStores(),
+            AskStore(),
             GetSupportAnswer(),
             RequestHuman(),
         ]

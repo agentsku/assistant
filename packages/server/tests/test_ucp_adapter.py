@@ -51,16 +51,23 @@ class LinkedCarts(FakeCartPort):
 
 @asynccontextmanager
 async def shop(
-    *, carts: bool = False, handoff: bool = False, catalog: FakeCatalogPort | None = None
+    *,
+    carts: bool = False,
+    handoff: bool = False,
+    catalog: FakeCatalogPort | None = None,
+    ask: Any = None,
 ) -> AsyncGenerator[tuple[UCPCatalogAdapter, UCPClient, MemoryCache]]:
     """A UCP store in process; `carts` serves the cart capability, `handoff` hands checkouts off
     to the store's own page (a continue_url) instead of taking payment."""
     agent = FakeAgentIdentity.create()
+    profile = agent_profile(Settings(ucp_agent_profile_url=agent.profile_url))
     catalog = catalog or FakeCatalogPort()
     app = MerchantApp(
         base_url=f"https://{HOST}",
         signer=LocalSigner.generate(kid="shop-key-1"),
-        profile_fetcher=StaticProfileFetcher({agent.profile_url: agent.profile_document()}),
+        profile_fetcher=StaticProfileFetcher(
+            {agent.profile_url: agent_profile_document(profile, agent.key)}
+        ),
         idempotency=FakeIdempotencyStore(),
         catalog=catalog,
         cart=LinkedCarts(catalog) if carts else None,
@@ -68,12 +75,14 @@ async def shop(
         order=FakeOrderPort(),
         payment=None if handoff else FakePaymentPort(),
         handoff_base_url=f"https://{HOST}/checkout" if handoff else None,
+        ask=ask,
     )
     cache = MemoryCache()
     async with (
         httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app)) as http,
         UCPClient(
             agent_profile_url=agent.profile_url,
+            agent=profile,
             signer=agent.key,
             allowed_hosts=[HOST],
             http=http,
@@ -348,3 +357,47 @@ async def test_the_chat_cart_and_the_add_to_cart_button_share_one_cart() -> None
         await carts.set_quantity(HOST, tenant, thread, "sku-sneakers-42", 0)
         assert await carts.set_quantity(HOST, tenant, thread, "sku-jacket-m", 0) is None
         assert await carts.view(HOST, tenant, thread) is None
+
+
+class StoreDesk:
+    """An Ask port that answers from a fixed text and records the requests it got."""
+
+    def __init__(self) -> None:
+        self.requests: list[dict[str, Any]] = []
+
+    async def ask(self, request: dict[str, Any], ctx: RequestContext) -> dict[str, Any]:
+        self.requests.append(request)
+        return {
+            "answer": {"plain": "Yes, we ship to Georgia. See https://shop.example/shipping"},
+            "conversation": {"id": "conv-9"},
+        }
+
+
+async def test_store_answers_come_through_ucp_ask() -> None:
+    from agentsku_assistant.adapters.ask_adapter import UCPAskAdapter
+    from agentsku_assistant.domain.models import BuyerContext, StoreAnswer
+
+    desk = StoreDesk()
+    async with shop(ask=desk) as (adapter, client, _):
+        assert (await adapter.capabilities(HOST)).supports(Capability.ASK)
+        answer = await UCPAskAdapter(client).ask(
+            HOST,
+            "Do you ship to Georgia?",
+            product_id="prod-sneakers",
+            conversation_id="conv-8",
+            buyer=BuyerContext(language="ka"),
+        )
+    assert answer == StoreAnswer(
+        text="Yes, we ship to Georgia. See (link)", conversation_id="conv-9"
+    )
+    assert desk.requests[0]["query"] == "Do you ship to Georgia?"
+    assert desk.requests[0]["ids"] == ["prod-sneakers"]
+    assert desk.requests[0]["conversation"] == {"id": "conv-8"}
+    assert desk.requests[0]["context"] == {"language": "ka"}
+
+
+def test_an_empty_answer_is_a_port_error() -> None:
+    from agentsku_assistant.adapters.ask_adapter import to_answer
+
+    with pytest.raises(PortError):
+        to_answer({"answer": {"plain": "  "}})

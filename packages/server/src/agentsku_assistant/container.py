@@ -7,14 +7,17 @@ from datetime import timedelta
 from importlib.metadata import entry_points
 
 import httpx2
+from pydantic_ai.models import Model
+from pydantic_ai.models.fallback import FallbackModel
 from pydantic_ai.models.google import GoogleModel
 from pydantic_ai.providers.google import GoogleProvider
 from redis.asyncio import Redis
 from ucp import LocalSigner
 from ucp.client import CircuitBreaker, UCPClient, make_guarded_client
-from ucp.protocol.discovery import AgentProfile
+from ucp.protocol.discovery import DEFAULT_AGENT_CAPABILITIES, AgentProfile
 from ucp.protocol.versions import DEFAULT_UCP_VERSION
 
+from .adapters.ask_adapter import UCPAskAdapter
 from .adapters.cart_adapter import UCPCartAdapter
 from .adapters.checkout_strategies import (
     UCPCartStrategy,
@@ -30,6 +33,7 @@ from .adapters.tenants import StaticTenantDirectory
 from .adapters.ucp_adapter import UCPCatalogAdapter
 from .checkout import CheckoutService
 from .domain import keys
+from .domain.models import Capability
 from .hooks import Hooks
 from .middleware.access import AccessGuard
 from .orchestrator import ChatService
@@ -58,10 +62,13 @@ class Container:
 
 
 def agent_profile(settings: Settings) -> AgentProfile:
-    """This agent's UCP identity: MCP preferred, the catalog, cart and checkout capabilities."""
+    """This agent's UCP identity: MCP preferred; the catalog, cart, checkout and order
+    capabilities, and Ask. A store offers only what both profiles list, so a capability the
+    assistant has a tool for must be declared here."""
     return AgentProfile(
         profile_url=settings.ucp_agent_profile_url,
         supported_versions=(DEFAULT_UCP_VERSION,),
+        supported_capabilities=DEFAULT_AGENT_CAPABILITIES | {Capability.ASK},
         preferred_transports=("mcp", "rest"),
     )
 
@@ -80,6 +87,16 @@ def agent_profile_document(
         },
         "keys": [signer.public_jwk()] if signer else [],
     }
+
+
+def agent_model(settings: Settings, provider: GoogleProvider) -> Model:
+    """The agent's model, falling back to `agent_fallback_models` in order when its API fails."""
+    primary = GoogleModel(settings.agent_model, provider=provider)
+    if not settings.agent_fallback_models:
+        return primary
+    return FallbackModel(
+        primary, *(GoogleModel(name, provider=provider) for name in settings.agent_fallback_models)
+    )
 
 
 def load_plugins(names: Sequence[str], ext: Extensions) -> None:
@@ -143,7 +160,7 @@ async def build(settings: Settings, stack: AsyncExitStack) -> Container:
             location=settings.gcp_location,
         )
         research = GeminiResearchAdapter(client=client, model=settings.research_model, http=http)
-        model = GoogleModel(settings.agent_model, provider=GoogleProvider(client=client))
+        model = agent_model(settings, GoogleProvider(client=client))
         chat = ChatService(
             runtime=PydanticAIRuntime(
                 model,
@@ -161,6 +178,7 @@ async def build(settings: Settings, stack: AsyncExitStack) -> Container:
                 research=research,
                 support=support,
                 cart=UCPCartAdapter(ucp, cache),
+                ask=UCPAskAdapter(ucp),
             ),
             threads=RedisThreadStore(redis),
             thread_hold=max(

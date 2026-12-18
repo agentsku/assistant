@@ -4,7 +4,15 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from ..domain.models import BuyerContext, MerchantConfig, StoreCapabilities, Thread
-from ..ports import CachePort, CartPort, CatalogPort, EnrichmentPort, ResearchPort, SupportPort
+from ..ports import (
+    AskPort,
+    CachePort,
+    CartPort,
+    CatalogPort,
+    EnrichmentPort,
+    ResearchPort,
+    SupportPort,
+)
 from ..schemas import WireModel
 
 type Emit = Callable[[WireModel], None]
@@ -20,6 +28,7 @@ class Ports:
     support: SupportPort | None = None
     enrichment: EnrichmentPort | None = None
     cart: CartPort | None = None
+    ask: AskPort | None = None
 
 
 @dataclass(slots=True)

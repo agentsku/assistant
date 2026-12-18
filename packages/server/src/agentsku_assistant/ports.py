@@ -22,6 +22,7 @@ from .domain.models import (
     Product,
     ReviewSummary,
     SizeAdvice,
+    StoreAnswer,
     StoreCapabilities,
     Thread,
     Turn,
@@ -83,6 +84,23 @@ class CartPort(Protocol):
     ) -> Cart | None:
         """The cart with `variant_id` at `quantity` (0 removes it), opening one when needed; None
         when that leaves no cart."""
+        ...
+
+
+class AskPort(Protocol):
+    """Questions answered by a store itself, over UCP Ask (read-only)."""
+
+    async def ask(
+        self,
+        store: str,
+        question: str,
+        *,
+        product_id: str | None = None,
+        conversation_id: str | None = None,
+        buyer: BuyerContext | None = None,
+    ) -> StoreAnswer:
+        """The store's answer to `question`, about `product_id` when given, continuing
+        `conversation_id` when given."""
         ...
 
 

@@ -15,7 +15,7 @@ from ..ports import ToolSpec, Usage
 from ..schemas import WireModel
 from ..tools.context import Ports, TurnContext
 from ..tools.registry import ToolPlugin, ToolRegistry
-from .fakes import FakeCarts, FakeCatalog, FakeResearch, FakeSupport, MemoryCache, merchant
+from .fakes import FakeAsk, FakeCarts, FakeCatalog, FakeResearch, FakeSupport, MemoryCache, merchant
 
 
 @dataclass
@@ -28,6 +28,7 @@ class ToolHarness:
     research: FakeResearch | None = None
     support: FakeSupport | None = None
     cart: FakeCarts | None = None
+    ask: FakeAsk | None = None
     capabilities: StoreCapabilities | None = None
     consent_query: str | None = None
     locale: str = "en"
@@ -58,6 +59,7 @@ class ToolHarness:
                 research=self.research,
                 support=self.support,
                 cart=self.cart,
+                ask=self.ask,
             ),
             emit=guard_emit(self.events.append),
             consent_query=self.consent_query,

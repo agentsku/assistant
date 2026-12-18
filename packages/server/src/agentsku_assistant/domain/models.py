@@ -175,6 +175,13 @@ class PageContext(BaseModel, frozen=True):
     """The product's store; None means the tenant's own store."""
 
 
+class StoreAnswer(BaseModel, frozen=True):
+    """A store's own answer to a question (UCP Ask), and the conversation to continue it in."""
+
+    text: str
+    conversation_id: str | None = None
+
+
 class CatalogPage(BaseModel, frozen=True):
     """One page of a catalog search, and the cursor of the next when there is one."""
 
@@ -267,6 +274,7 @@ class Capability:
     CATALOG = "dev.ucp.shopping.catalog"
     CHECKOUT = "dev.ucp.shopping.checkout"
     CART = "dev.ucp.shopping.cart"
+    ASK = "dev.ucp.common.ask"
 
 
 class StoreCapabilities(BaseModel, frozen=True, extra="forbid"):
@@ -440,6 +448,8 @@ class Thread(BaseModel):
     turns: list[Turn] = Field(default_factory=list)
     pending_connected_search: str | None = None
     """The query the assistant offered to search connected stores for, awaiting consent."""
+    store_conversations: dict[str, str] = Field(default_factory=dict)
+    """The Ask conversation open with each store, so a follow-up question continues it."""
     more: MoreResults | None = None
     """The latest search, when the store has more results for it."""
     shown: list[ShownProduct] = Field(default_factory=list)

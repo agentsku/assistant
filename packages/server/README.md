@@ -46,6 +46,7 @@ Read from `ASKU_*` variables, and from `.env` in the working directory during de
 | `ASKU_GCP_LOCATION` | `global` | Vertex AI location. |
 | `ASKU_GEMINI_API_KEY` | none | Gemini Developer API key (AI Studio), for development. Without this or a project, chat answers `503` and everything else works. |
 | `ASKU_AGENT_MODEL` | `gemini-3.8-flash` | Model for the conversation and tool calls. |
+| `ASKU_AGENT_FALLBACK_MODELS` | none | Comma-separated models tried in order when the agent model's API fails, e.g. `gemini-3.8-flash-lite`. A failure after the reply started streaming isn't retried. |
 | `ASKU_RESEARCH_MODEL` | `gemini-3.8-flash` | Model for grounded review and sizing research. |
 | `ASKU_AGENT_MAX_REQUESTS` | `8` | Model requests allowed per turn, bounding tool-call loops. |
 | `ASKU_AGENT_MAX_TOOL_CALLS` | `12` | Tool calls allowed per turn. |
@@ -209,6 +210,7 @@ disabled it, and its per-turn `applies` check passes.
 | `research_reviews` | research port | grounded review consensus; review counts kept only if quoted verbatim by a source; cached 30 days |
 | `research_model_sizing` | research port | store fit data first (product metadata `dev.agentsku.fit`: `{"verdict": "runs_small", "magnitude": "half_size"}`), then grounded fit search; cached 30 days when unconstrained |
 | `search_connected_stores` | the turn after a zero-hit search offered it | parallel UCP search across vetted stores, 3.5 s per store |
+| `ask_store` | `dev.ucp.common.ask` + ask port | the store's own answer to a question (UCP Ask), continuing the same conversation on follow-ups; links replaced |
 | `get_support_answer` | support port | ranked passages from `llms.txt` and policy pages, plus the human-support button |
 | `request_human` | a support contact | shows the human-support button |
 
