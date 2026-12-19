@@ -11,6 +11,7 @@ name = "agentsku-assistant"
 version = "0.2.0"
 source = { editable = "." }
 dependencies = [
+    { name = "agentsku-researcher", extra = ["gemini"] },
     { name = "agentsku-ucp", extra = ["http"] },
     { name = "fastapi" },
     { name = "google-auth" },
@@ -42,6 +43,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "agentsku-researcher", extras = ["gemini"], specifier = ">=0.1.0,<0.2" },
     { name = "agentsku-ucp", extras = ["http"], specifier = ">=0.2.0,<0.3" },
     { name = "fastapi", specifier = ">=0.168.1" },
     { name = "google-auth", specifier = ">=2.63.7" },
@@ -69,6 +71,24 @@ dev = [
     { name = "pytest-asyncio", specifier = ">=1.5.0" },
     { name = "ruff", specifier = ">=0.17.7" },
     { name = "ty", specifier = ">=1.5.0" },
+]
+
+[[package]]
+name = "agentsku-researcher"
+version = "0.1.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "pydantic" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/fb/4b/2edcc2897dd1a151357b3bde299349130f1b7964049364faa7ba6eefd2f6/agentsku_researcher-0.1.0.tar.gz", hash = "sha256:b71d7bb38e0e34c0fd4392166bf01a475034ccad924cab16abb0b673b6974d7e", size = 21005, upload-time = "2026-12-19T06:50:49.201Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/dd/b9/8a88394f31759238cff8e8691b1c4466c33f7e23a6958632590c328e84e4/agentsku_researcher-0.1.0-py3-none-any.whl", hash = "sha256:7977222890bca28f61f3ab2986ba4b1f8e56fc66f6670bb77b145939b05c1c33", size = 26159, upload-time = "2026-12-19T06:50:48.196Z" },
+]
+
+[package.optional-dependencies]
+gemini = [
+    { name = "google-genai" },
+    { name = "httpx2" },
 ]
 
 [[package]]

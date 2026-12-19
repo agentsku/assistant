@@ -22,6 +22,7 @@ EXTERNAL = {
     "ucp",
     "google",
     "pydantic_ai",
+    "researcher",
 }
 """Third-party packages only adapters may use. pydantic is allowed everywhere."""
 OUTER = {"adapters", "api", "container", "settings", "__main__"}
