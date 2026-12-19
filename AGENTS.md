@@ -2,16 +2,22 @@
 
 ## Architecture (server)
 
-- Hexagonal: the core (`domain/`, `ports.py`, `schemas.py`, `tools/`, `middleware/`,
-  `orchestrator.py`, `checkout.py`) never imports adapters, `container`, `api`, frameworks, drivers
+- Hexagonal: the core (`domain/`, `ports.py`, `schemas/`, `tools/`, `middleware/`,
+  `orchestrator/`, `checkout.py`) never imports adapters, `container`, `api`, frameworks, drivers
   or SDKs (`fastapi`, `redis`, `httpx2`, `ucp`, `google`, `pydantic_ai`). `domain/` imports only
   stdlib and pydantic. `tests/test_layers.py` enforces this.
-- Concrete adapters are wired only in `container.py`.
+- Concrete adapters are wired only in `container.py`, one small builder per area (`_chat`,
+  `_checkout`, ...) on shared `_Infrastructure`.
+- One responsibility per module: HTTP routes are one router per area under `api/` (shared request
+  helpers in `api/http.py`; an `AccessDenied` becomes the JSON refusal in one handler); a turn is
+  `orchestrator/` (`ChatService` steps, `TurnStream` for the ordered events, `ThreadKeeper` for
+  thread holds and persistence); models and wire schemas are packages split by area and
+  re-exported, so import them from `domain.models` and `schemas`.
 - Store-agnostic: never build store URLs or branch on a merchant. Products are addressed by opaque
   UCP ids and the canonical `url` the store returns; every outbound link passes `safe_https_url`.
 - No merchant code or merchant config in this repository: a merchant is an agent YAML file in
   its own deployment plus, if needed, a plugin package. Agent settings live in
-  `MerchantConfig` (`domain/models.py`, `extra="forbid"`); add a setting there first.
+  `MerchantConfig` (`domain/models/merchant.py`, `extra="forbid"`); add a setting there first.
 - New tools subclass `tools.Tool`, declare `requires` (UCP capability names from
   `domain.models.Capability` or the store's profile, and/or `Ports` fields), keep per-turn
   conditions in `applies(ctx)`, and carry their own prompt rule in `ToolSpec.instructions`.
@@ -23,7 +29,7 @@
   code.
 - Hard guarantees live in code, not prompts: grounded review counts (`enforce_grounding`), the
   connected-store permission gate, Origin allowlists, URL sanitization (https-only URL fields in
-  `schemas.py`), and the tool chain (event guard, result checks, timeouts) that wraps every tool.
+  `schemas/`), and the tool chain (event guard, result checks, timeouts) that wraps every tool.
 - New checkout paths are `CheckoutStrategy` implementations added ahead of the others in
   `container.py`.
 - Money is integer ISO 4217 minor units end to end, as in UCP.
@@ -49,7 +55,7 @@
 ## Widget (`packages/widget`)
 
 - SaaS model: the embed carries only `data-key` (and `data-api` for development). All appearance
-  and content come from the tenant's `WidgetSettings` (server `domain/models.py`), which is the
+  and content come from the tenant's `WidgetSettings` (server `domain/models/merchant.py`), which is the
   dashboard's schema; add a setting there first, then read it in `src/config.ts`. No client-side
   theming, no React package.
 - Host integration is events only: `AgentSKU.on(name, (detail, event) => event.preventDefault())`

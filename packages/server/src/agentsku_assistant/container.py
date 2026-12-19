@@ -125,22 +125,27 @@ def extensions(settings: Settings) -> Extensions:
     return ext
 
 
-async def build(settings: Settings, stack: AsyncExitStack) -> Container:
-    """Build every adapter from `settings`, registering cleanups on `stack`."""
+@dataclass(frozen=True, slots=True)
+class _Infrastructure:
+    """The shared clients every area is built on."""
+
+    redis: Redis
+    cache: RedisCache
+    http: httpx2.AsyncClient
+    """The SSRF-guarded client for store and support pages."""
+    ucp: UCPClient
+    profile: AgentProfile
+    signer: LocalSigner | None
+
+
+async def _infrastructure(settings: Settings, stack: AsyncExitStack) -> _Infrastructure:
+    """Redis, the guarded HTTP client and the UCP client, closed with `stack`."""
     redis = Redis.from_url(settings.redis_url, decode_responses=True)
     stack.push_async_callback(redis.aclose)
-    cache = RedisCache(redis)
-
     http = make_guarded_client(timeout=settings.ucp_timeout_seconds)
     stack.push_async_callback(http.aclose)
     profile = agent_profile(settings)
-    signer = (
-        LocalSigner.from_pem(
-            settings.ucp_signing_key_pem.get_secret_value(), kid=settings.ucp_signing_kid
-        )
-        if settings.ucp_signing_key_pem
-        else None
-    )
+    signer = _signer(settings)
     ucp = UCPClient(
         agent_profile_url=settings.ucp_agent_profile_url,
         agent=profile,
@@ -149,51 +154,84 @@ async def build(settings: Settings, stack: AsyncExitStack) -> Container:
         timeout=settings.ucp_timeout_seconds,
         circuit_breaker=CircuitBreaker(failure_threshold=5, recovery_timeout_seconds=30),
     )
-    ext = extensions(settings)
+    return _Infrastructure(redis, RedisCache(redis), http, ucp, profile, signer)
+
+
+def _signer(settings: Settings) -> LocalSigner | None:
+    """This agent's request signer, when a signing key is configured."""
+    pem = settings.ucp_signing_key_pem
+    if pem is None:
+        return None
+    return LocalSigner.from_pem(pem.get_secret_value(), kid=settings.ucp_signing_kid)
+
+
+def _catalog(settings: Settings, infra: _Infrastructure) -> UCPCatalogAdapter:
+    """Catalog search and discovery over UCP, priced for the configured buyer country."""
     context = {"address_country": settings.buyer_country} if settings.buyer_country else None
-    catalog = UCPCatalogAdapter(ucp, cache, context=context)
+    return UCPCatalogAdapter(infra.ucp, infra.cache, context=context)
 
-    research = None
-    chat = None
-    support = HttpSupportAdapter(http, cache)
-    if settings.gemini_configured:
-        api_http = httpx2.AsyncClient(follow_redirects=False)
-        stack.push_async_callback(api_http.aclose)
-        client = gemini_client(
-            http=api_http,
-            api_key=settings.gemini_api_key.get_secret_value() if settings.gemini_api_key else None,
-            project=settings.gcp_project,
-            location=settings.gcp_location,
-        )
-        research = GeminiResearchAdapter(client=client, model=settings.research_model, http=http)
-        model = agent_model(settings, GoogleProvider(client=client))
-        chat = ChatService(
-            runtime=PydanticAIRuntime(
-                model,
-                max_requests=settings.agent_max_requests,
-                max_tool_calls=settings.agent_max_tool_calls,
-                max_total_tokens=settings.agent_max_total_tokens,
-                timeout_seconds=settings.turn_timeout_seconds,
-                instrumentation=agent_instrumentation(settings),
-                billing_labels=settings.gcp_project is not None,
-            ),
-            registry=ext.tools,
-            ports=Ports(
-                catalog=catalog,
-                cache=cache,
-                research=research,
-                support=support,
-                cart=UCPCartAdapter(ucp, cache),
-                ask=UCPAskAdapter(ucp),
-            ),
-            threads=RedisThreadStore(redis),
-            thread_hold=max(
-                keys.THREAD_LOCK_TTL, timedelta(seconds=2 * settings.turn_timeout_seconds)
-            ),
-            hooks=ext.hooks,
-        )
 
-    tenants = StaticTenantDirectory.from_directory(settings.agents_path)
+def _chat(
+    settings: Settings,
+    stack: AsyncExitStack,
+    infra: _Infrastructure,
+    catalog: UCPCatalogAdapter,
+    ext: Extensions,
+) -> ChatService | None:
+    """The chat service, or None without a model (chat then answers 503)."""
+    if not settings.gemini_configured:
+        return None
+    api_http = httpx2.AsyncClient(follow_redirects=False)
+    stack.push_async_callback(api_http.aclose)
+    key = settings.gemini_api_key
+    client = gemini_client(
+        http=api_http,
+        api_key=key.get_secret_value() if key else None,
+        project=settings.gcp_project,
+        location=settings.gcp_location,
+    )
+    return ChatService(
+        runtime=PydanticAIRuntime(
+            agent_model(settings, GoogleProvider(client=client)),
+            max_requests=settings.agent_max_requests,
+            max_tool_calls=settings.agent_max_tool_calls,
+            max_total_tokens=settings.agent_max_total_tokens,
+            timeout_seconds=settings.turn_timeout_seconds,
+            instrumentation=agent_instrumentation(settings),
+            billing_labels=settings.gcp_project is not None,
+        ),
+        registry=ext.tools,
+        ports=Ports(
+            catalog=catalog,
+            cache=infra.cache,
+            research=GeminiResearchAdapter(
+                client=client, model=settings.research_model, http=infra.http
+            ),
+            support=HttpSupportAdapter(infra.http, infra.cache),
+            cart=UCPCartAdapter(infra.ucp, infra.cache),
+            ask=UCPAskAdapter(infra.ucp),
+        ),
+        threads=RedisThreadStore(infra.redis),
+        thread_hold=max(keys.THREAD_LOCK_TTL, timedelta(seconds=2 * settings.turn_timeout_seconds)),
+        hooks=ext.hooks,
+    )
+
+
+def _checkout(infra: _Infrastructure, catalog: UCPCatalogAdapter, hooks: Hooks) -> CheckoutService:
+    """Checkout handoff: a UCP cart, else a UCP checkout, else the product page."""
+    return CheckoutService(
+        catalog=catalog,
+        strategies=[
+            UCPCartStrategy(infra.ucp, infra.cache),
+            UCPCheckoutStrategy(infra.ucp, infra.cache),
+            URLRedirectStrategy(catalog),
+        ],
+        hooks=hooks,
+    )
+
+
+def _probes(redis: Redis, tenants: StaticTenantDirectory) -> dict[str, Probe]:
+    """Readiness: Redis answers and at least one agent is loaded."""
 
     async def redis_ready() -> bool:
         return bool(await redis.ping())
@@ -201,21 +239,22 @@ async def build(settings: Settings, stack: AsyncExitStack) -> Container:
     async def agents_ready() -> bool:
         return len(tenants) > 0
 
+    return {"redis": redis_ready, "agents": agents_ready}
+
+
+async def build(settings: Settings, stack: AsyncExitStack) -> Container:
+    """Build every adapter from `settings`, registering cleanups on `stack`."""
+    infra = await _infrastructure(settings, stack)
+    ext = extensions(settings)
+    catalog = _catalog(settings, infra)
+    tenants = StaticTenantDirectory.from_directory(settings.agents_path)
     return Container(
         settings=settings,
         tenants=tenants,
-        guard=AccessGuard(tenants=tenants, limiter=RedisRateLimiter(redis)),
-        chat=chat,
-        checkout=CheckoutService(
-            catalog=catalog,
-            strategies=[
-                UCPCartStrategy(ucp, cache),
-                UCPCheckoutStrategy(ucp, cache),
-                URLRedirectStrategy(catalog),
-            ],
-            hooks=ext.hooks,
-        ),
-        feedback=RedisFeedbackStore(redis),
-        agent_profile=agent_profile_document(profile, signer),
-        probes={"redis": redis_ready, "agents": agents_ready},
+        guard=AccessGuard(tenants=tenants, limiter=RedisRateLimiter(infra.redis)),
+        chat=_chat(settings, stack, infra, catalog, ext),
+        checkout=_checkout(infra, catalog, ext.hooks),
+        feedback=RedisFeedbackStore(infra.redis),
+        agent_profile=agent_profile_document(infra.profile, infra.signer),
+        probes=_probes(infra.redis, tenants),
     )
