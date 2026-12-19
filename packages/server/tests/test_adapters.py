@@ -130,11 +130,9 @@ def test_blank_secrets_are_unset(monkeypatch: pytest.MonkeyPatch) -> None:
     from agentsku_assistant.settings import Settings
 
     monkeypatch.setenv("ASKU_GEMINI_API_KEY", "")
-    monkeypatch.setenv("ASKU_UCP_SIGNING_KEY_PEM", "  ")
     monkeypatch.setenv("ASKU_BUYER_COUNTRY", "")
     settings = Settings(_env_file=None)
     assert settings.gemini_api_key is None
-    assert settings.ucp_signing_key_pem is None
     assert settings.buyer_country is None
 
 

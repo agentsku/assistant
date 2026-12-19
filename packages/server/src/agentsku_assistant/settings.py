@@ -54,10 +54,6 @@ class Settings(BaseSettings):
 
     ucp_agent_profile_url: str = "https://api.agentsku.dev/.well-known/ucp"
     """This agent's public UCP profile; stores fetch it, so it must be reachable."""
-    ucp_signing_key_pem: SecretStr | None = None
-    """EC P-256 or Ed25519 private key (PEM) for RFC 9421 request signatures. Stores built on
-    agentsku-ucp reject unsigned agents; its public key is published in this agent's profile."""
-    ucp_signing_kid: str = "asku-1"
     ucp_timeout_seconds: float = Field(default=8.0, gt=0)
     buyer_country: str | None = Field(default=None, pattern=r"^[A-Z]{2}$")
     """UCP buyer context country sent with searches, e.g. GE."""
@@ -101,7 +97,6 @@ class Settings(BaseSettings):
     @field_validator(
         "gemini_api_key",
         "gcp_project",
-        "ucp_signing_key_pem",
         "buyer_country",
         "sentry_dsn",
         "admin_token",

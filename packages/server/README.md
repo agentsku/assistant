@@ -53,8 +53,6 @@ Read from `ASKU_*` variables, and from `.env` in the working directory during de
 | `ASKU_AGENT_MAX_TOTAL_TOKENS` | `200000` | Input plus output tokens per turn, across every model request: the cap on one turn's cost. |
 | `ASKU_TURN_TIMEOUT_SECONDS` | `60` | Deadline for a whole turn. Past it, or past a budget above, the stream ends with a `turn_limit` error. |
 | `ASKU_UCP_AGENT_PROFILE_URL` | `https://api.agentsku.dev/.well-known/ucp` | This agent's public UCP profile URL; stores fetch it, so it must be reachable. |
-| `ASKU_UCP_SIGNING_KEY_PEM` | none | EC P-256 or Ed25519 private key (PEM) for RFC 9421 request signatures; its public key is published in the profile. Stores built on agentsku-ucp reject unsigned agents. |
-| `ASKU_UCP_SIGNING_KID` | `asku-1` | Key id for the signing key. |
 | `ASKU_UCP_TIMEOUT_SECONDS` | `8.0` | Timeout for each UCP request. |
 | `ASKU_BUYER_COUNTRY` | none | ISO country code (e.g. `GE`) sent as the buyer context with UCP catalog calls, for agents that set no `buyer_country`. |
 | `ASKU_TRUSTED_PROXY_HOPS` | `1` | Reverse proxies in front of the API; the client IP for rate limits is read from `X-Forwarded-For` past this many hops. `0` uses the socket address. |
@@ -256,7 +254,7 @@ too.
 | `GET /v1/health` | none | liveness: the process is serving |
 | `GET /v1/ready` | none | readiness: Redis answers and agents are loaded (`200`, else `503` with each check); `chat` says whether a model is configured |
 | `GET /widget/{loader.js,widget.[hash].js}` | none | the embeddable widget (`ASKU_WIDGET_DIR`, set in the image); loader cached 5 min, bundle immutable |
-| `GET /.well-known/ucp` | none | this agent's UCP profile (publishes the signing key when configured) |
+| `GET /.well-known/ucp` | none | this agent's UCP profile: the version and capabilities it speaks |
 
 Amounts on the wire are integer ISO 4217 minor units, as in UCP.
 

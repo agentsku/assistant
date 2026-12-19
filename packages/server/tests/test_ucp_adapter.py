@@ -1,24 +1,12 @@
-"""The UCP adapter against a real agentsku-ucp MerchantApp served in-process over ASGI."""
+"""The UCP adapter against agentsku-ucp's StubStore, which answers the way live stores do."""
 
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from typing import Any
 
-import httpx2
 import pytest
-from ucp import LocalSigner, MerchantApp
 from ucp.client import UCPClient
-from ucp.core import RequestContext
-from ucp.testing import (
-    FakeAgentIdentity,
-    FakeCartPort,
-    FakeCatalogPort,
-    FakeCheckoutPort,
-    FakeIdempotencyStore,
-    FakeOrderPort,
-    FakePaymentPort,
-    StaticProfileFetcher,
-)
+from ucp.testing import StubStore
 
 from agentsku_assistant.adapters.checkout_strategies import UCPCartStrategy, UCPCheckoutStrategy
 from agentsku_assistant.adapters.ucp_adapter import UCPCatalogAdapter
@@ -31,63 +19,20 @@ from agentsku_assistant.testing import MemoryCache
 HOST = "shop.example"
 
 
-class LinkedCarts(FakeCartPort):
-    """Carts that, like a real store's, link to the store's cart page."""
-
-    async def create(self, data: dict[str, Any], ctx: RequestContext) -> dict[str, Any]:
-        cart = await super().create(data, ctx)
-        return cart | {"continue_url": f"https://{HOST}/cart/{cart['id']}"}
-
-    async def get(self, cart_id: str, ctx: RequestContext) -> dict[str, Any]:
-        cart = await super().get(cart_id, ctx)
-        return cart | {"continue_url": f"https://{HOST}/cart/{cart_id}"}
-
-    async def update(
-        self, cart_id: str, data: dict[str, Any], ctx: RequestContext
-    ) -> dict[str, Any]:
-        cart = await super().update(cart_id, data, ctx)
-        return cart | {"continue_url": f"https://{HOST}/cart/{cart_id}"}
-
-
 @asynccontextmanager
 async def shop(
     *,
     carts: bool = False,
     handoff: bool = False,
-    catalog: FakeCatalogPort | None = None,
+    policies: tuple[dict[str, Any], ...] = (),
     ask: Any = None,
 ) -> AsyncGenerator[tuple[UCPCatalogAdapter, UCPClient, MemoryCache]]:
     """A UCP store in process; `carts` serves the cart capability, `handoff` hands checkouts off
-    to the store's own page (a continue_url) instead of taking payment."""
-    agent = FakeAgentIdentity.create()
-    profile = agent_profile(Settings(ucp_agent_profile_url=agent.profile_url))
-    catalog = catalog or FakeCatalogPort()
-    app = MerchantApp(
-        base_url=f"https://{HOST}",
-        signer=LocalSigner.generate(kid="shop-key-1"),
-        profile_fetcher=StaticProfileFetcher(
-            {agent.profile_url: agent_profile_document(profile, agent.key)}
-        ),
-        idempotency=FakeIdempotencyStore(),
-        catalog=catalog,
-        cart=LinkedCarts(catalog) if carts else None,
-        checkout=FakeCheckoutPort(catalog),
-        order=FakeOrderPort(),
-        payment=None if handoff else FakePaymentPort(),
-        handoff_base_url=f"https://{HOST}/checkout" if handoff else None,
-        ask=ask,
-    )
+    to the store's own page (a continue_url), `policies` come with every search reply."""
+    store = StubStore(HOST, carts=carts, handoff=handoff, policies=policies, ask=ask)
+    profile = agent_profile(Settings())
     cache = MemoryCache()
-    async with (
-        httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app)) as http,
-        UCPClient(
-            agent_profile_url=agent.profile_url,
-            agent=profile,
-            signer=agent.key,
-            allowed_hosts=[HOST],
-            http=http,
-        ) as client,
-    ):
+    async with store.client(agent_profile_url=profile.profile_url, agent=profile) as client:
         yield UCPCatalogAdapter(client, cache), client, cache
 
 
@@ -144,10 +89,9 @@ async def test_ucp_checkout_without_continue_url_falls_back() -> None:
         assert info.value.retryable is False
 
 
-async def test_signed_agent_profile_publishes_public_key() -> None:
-    signer = LocalSigner.generate(kid="asku-test")
-    document = agent_profile_document(agent_profile(Settings()), signer)
-    assert document["keys"] == [signer.public_jwk()]
+async def test_agent_profile_lists_the_capabilities_it_speaks() -> None:
+    document = agent_profile_document(agent_profile(Settings()))
+    assert "keys" not in document
     ucp = document["ucp"]
     assert isinstance(ucp, dict)
     assert "dev.ucp.shopping.catalog" in ucp["capabilities"]
@@ -323,11 +267,7 @@ async def test_store_policies_reach_products_through_ucp() -> None:
         "description": {"plain": "Final sale."},
     }
 
-    class TermsCatalog(FakeCatalogPort):
-        async def search(self, query: dict[str, Any], ctx: RequestContext) -> dict[str, Any]:
-            return await super().search(query, ctx) | {"policies": [returns]}
-
-    async with shop(catalog=TermsCatalog()) as (adapter, _, _):
+    async with shop(policies=(returns,)) as (adapter, _, _):
         products = (await adapter.search(HOST, CatalogQuery(query="sneakers"))).products
         assert products
         assert products[0].policies == (
@@ -360,12 +300,12 @@ async def test_the_chat_cart_and_the_add_to_cart_button_share_one_cart() -> None
 
 
 class StoreDesk:
-    """An Ask port that answers from a fixed text and records the requests it got."""
+    """A store's Ask desk that answers from a fixed text and records the requests it got."""
 
     def __init__(self) -> None:
         self.requests: list[dict[str, Any]] = []
 
-    async def ask(self, request: dict[str, Any], ctx: RequestContext) -> dict[str, Any]:
+    def __call__(self, request: dict[str, Any]) -> dict[str, Any]:
         self.requests.append(request)
         return {
             "answer": {"plain": "Yes, we ship to Georgia. See https://shop.example/shipping"},

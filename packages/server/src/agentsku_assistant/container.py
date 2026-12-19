@@ -12,7 +12,6 @@ from pydantic_ai.models.fallback import FallbackModel
 from pydantic_ai.models.google import GoogleModel
 from pydantic_ai.providers.google import GoogleProvider
 from redis.asyncio import Redis
-from ucp import LocalSigner
 from ucp.client import CircuitBreaker, UCPClient, make_guarded_client
 from ucp.protocol.discovery import DEFAULT_AGENT_CAPABILITIES, AgentProfile
 from ucp.protocol.versions import DEFAULT_UCP_VERSION
@@ -79,10 +78,8 @@ def agent_profile(settings: Settings) -> AgentProfile:
     )
 
 
-def agent_profile_document(
-    profile: AgentProfile, signer: LocalSigner | None = None
-) -> dict[str, object]:
-    """The JSON served at the agent's profile URL, publishing the signing key if there is one."""
+def agent_profile_document(profile: AgentProfile) -> dict[str, object]:
+    """The JSON served at the agent's profile URL: the UCP version and capabilities it speaks."""
     return {
         "ucp": {
             "version": DEFAULT_UCP_VERSION,
@@ -91,7 +88,6 @@ def agent_profile_document(
                 for name in sorted(profile.supported_capabilities)
             },
         },
-        "keys": [signer.public_jwk()] if signer else [],
     }
 
 
@@ -135,7 +131,6 @@ class _Infrastructure:
     """The SSRF-guarded client for store and support pages."""
     ucp: UCPClient
     profile: AgentProfile
-    signer: LocalSigner | None
 
 
 async def _infrastructure(settings: Settings, stack: AsyncExitStack) -> _Infrastructure:
@@ -145,24 +140,14 @@ async def _infrastructure(settings: Settings, stack: AsyncExitStack) -> _Infrast
     http = make_guarded_client(timeout=settings.ucp_timeout_seconds)
     stack.push_async_callback(http.aclose)
     profile = agent_profile(settings)
-    signer = _signer(settings)
     ucp = UCPClient(
         agent_profile_url=settings.ucp_agent_profile_url,
         agent=profile,
-        signer=signer,
         http=http,
         timeout=settings.ucp_timeout_seconds,
         circuit_breaker=CircuitBreaker(failure_threshold=5, recovery_timeout_seconds=30),
     )
-    return _Infrastructure(redis, RedisCache(redis), http, ucp, profile, signer)
-
-
-def _signer(settings: Settings) -> LocalSigner | None:
-    """This agent's request signer, when a signing key is configured."""
-    pem = settings.ucp_signing_key_pem
-    if pem is None:
-        return None
-    return LocalSigner.from_pem(pem.get_secret_value(), kid=settings.ucp_signing_kid)
+    return _Infrastructure(redis, RedisCache(redis), http, ucp, profile)
 
 
 def _catalog(settings: Settings, infra: _Infrastructure) -> UCPCatalogAdapter:
@@ -255,6 +240,6 @@ async def build(settings: Settings, stack: AsyncExitStack) -> Container:
         chat=_chat(settings, stack, infra, catalog, ext),
         checkout=_checkout(infra, catalog, ext.hooks),
         feedback=RedisFeedbackStore(infra.redis),
-        agent_profile=agent_profile_document(infra.profile, infra.signer),
+        agent_profile=agent_profile_document(infra.profile),
         probes=_probes(infra.redis, tenants),
     )
