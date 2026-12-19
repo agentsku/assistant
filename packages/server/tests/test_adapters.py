@@ -3,6 +3,7 @@
 from collections.abc import AsyncIterator
 from datetime import timedelta
 from pathlib import Path
+from typing import Any
 
 import httpx2
 import pytest
@@ -137,30 +138,6 @@ def test_blank_secrets_are_unset(monkeypatch: pytest.MonkeyPatch) -> None:
     assert settings.buyer_country is None
 
 
-async def test_gemini_client_uses_vertex_for_a_project_else_the_api_key() -> None:
-    from google.auth.credentials import AnonymousCredentials
-
-    from agentsku_assistant.adapters.gemini_adapter import gemini_client
-
-    async with httpx2.AsyncClient() as http:
-        studio = gemini_client(http=http, api_key="test-key")
-        assert studio.vertexai is False
-
-        vertex = gemini_client(
-            http=http,
-            api_key="ignored-when-a-project-is-set",
-            project="agentsku-prod",
-            location="global",
-            credentials=AnonymousCredentials(),
-        )
-        assert vertex.vertexai is True
-        assert vertex._api_client.project == "agentsku-prod"
-        assert vertex._api_client.location == "global"
-
-        with pytest.raises(ValueError, match="API key or a Google Cloud project"):
-            gemini_client(http=http)
-
-
 def test_gemini_configured_by_project_or_key(monkeypatch: pytest.MonkeyPatch) -> None:
     from agentsku_assistant.settings import Settings
 
@@ -174,21 +151,59 @@ def test_gemini_configured_by_project_or_key(monkeypatch: pytest.MonkeyPatch) ->
     assert Settings(_env_file=None).gemini_configured
 
 
-async def test_research_extraction_failures_are_port_errors() -> None:
+def gemini_answering(*answers: object) -> Any:
+    """A stand-in genai.Client whose generate_content returns `answers` in turn."""
     from types import SimpleNamespace
 
-    from agentsku_assistant.adapters.gemini_adapter import GeminiResearchAdapter, _SizingDraft
-    from agentsku_assistant.ports import PortError
+    replies = iter(answers)
 
     async def generate_content(**_: object) -> object:
-        return SimpleNamespace(text='{"verdict": "fits great"}')
+        return next(replies)
 
-    client = SimpleNamespace(
-        aio=SimpleNamespace(models=SimpleNamespace(generate_content=generate_content))
+    models = SimpleNamespace(generate_content=generate_content)
+    return SimpleNamespace(aio=SimpleNamespace(models=models))
+
+
+async def test_research_failures_are_port_errors() -> None:
+    from types import SimpleNamespace
+
+    from agentsku_assistant.adapters.gemini_adapter import GeminiResearchAdapter
+    from agentsku_assistant.ports import PortError
+
+    blocked = SimpleNamespace(candidates=[], prompt_feedback=None, text=None)
+    client = gemini_answering(blocked, blocked)
+    adapter = GeminiResearchAdapter(client=client, model="m", http=httpx2.AsyncClient())
+    with pytest.raises(PortError, match="sizing research failed"):
+        await adapter.sizing("NB", "530", "")
+    with pytest.raises(PortError, match="review research failed"):
+        await adapter.reviews("NB", "530", "quality")
+
+
+async def test_research_results_become_domain_types() -> None:
+    from types import SimpleNamespace
+
+    from agentsku_assistant.adapters.gemini_adapter import GeminiResearchAdapter
+    from agentsku_assistant.domain.models import SizeAdvice
+
+    web = SimpleNamespace(uri="https://runrepeat.com/nb-530", title="RunRepeat", domain=None)
+    segment = SimpleNamespace(text="Runs half a size small.")
+    support = SimpleNamespace(segment=segment, grounding_chunk_indices=[0])
+    grounding = SimpleNamespace(
+        grounding_chunks=[SimpleNamespace(web=web)], grounding_supports=[support]
     )
-    adapter = GeminiResearchAdapter(client=client, model="m", http=httpx2.AsyncClient())  # ty: ignore[invalid-argument-type]
-    with pytest.raises(PortError, match="invalid _SizingDraft"):
-        await adapter._extract("text", _SizingDraft)
+    grounded = SimpleNamespace(
+        candidates=[SimpleNamespace(grounding_metadata=grounding)], text="Runs half a size small."
+    )
+    extracted = SimpleNamespace(
+        candidates=[SimpleNamespace(grounding_metadata=None)],
+        text='{"verdict": "runs_small", "magnitude": "half_size"}',
+    )
+    client = gemini_answering(grounded, extracted)
+    adapter = GeminiResearchAdapter(client=client, model="m", http=httpx2.AsyncClient())
+    advice = await adapter.sizing("NB", "530", "")
+    assert isinstance(advice, SizeAdvice)
+    assert (advice.verdict, advice.magnitude) == ("runs_small", "half_size")
+    assert [s.url for s in advice.sources] == ["https://runrepeat.com/nb-530"]
 
 
 class BrokenRedis:

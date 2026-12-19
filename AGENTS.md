@@ -4,7 +4,9 @@
 
 - Hexagonal: the core (`domain/`, `ports.py`, `schemas/`, `tools/`, `middleware/`,
   `orchestrator/`, `checkout.py`) never imports adapters, `container`, `api`, frameworks, drivers
-  or SDKs (`fastapi`, `redis`, `httpx2`, `ucp`, `google`, `pydantic_ai`). `domain/` imports only
+  or SDKs (`fastapi`, `redis`, `httpx2`, `ucp`, `google`, `pydantic_ai`, `researcher`).
+  Web research is agentsku-researcher's `GroundedResearcher`, behind `ResearchPort`
+  (`adapters/gemini_adapter.py`). `domain/` imports only
   stdlib and pydantic. `tests/test_layers.py` enforces this.
 - Concrete adapters are wired only in `container.py`, one small builder per area (`_chat`,
   `_checkout`, ...) on shared `_Infrastructure`.
