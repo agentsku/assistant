@@ -242,7 +242,7 @@ async def test_products_land_in_one_cart_per_shopper_and_store() -> None:
         assert first == second == again
         assert first.startswith(f"https://{HOST}/cart/")
         session = await client.connect(HOST)
-        cart = (await session.get_cart(first.rsplit("/", 1)[-1])).data
+        cart = (await session.carts.get(first.rsplit("/", 1)[-1])).data
         assert [(line.sku_id, line.quantity) for line in cart.line_items] == [
             ("sku-sneakers-42", 1),
             ("sku-jacket-m", 1),
@@ -258,10 +258,10 @@ async def test_a_closed_cart_is_replaced() -> None:
         strategy = UCPCartStrategy(client, cache)
         first = await strategy.checkout_url(target("sku-sneakers-42"))
         session = await client.connect(HOST)
-        await session.cancel_cart(first.rsplit("/", 1)[-1])
+        await session.carts.cancel(first.rsplit("/", 1)[-1])
         second = await strategy.checkout_url(target("sku-jacket-m"))
         assert second != first
-        cart = (await session.get_cart(second.rsplit("/", 1)[-1])).data
+        cart = (await session.carts.get(second.rsplit("/", 1)[-1])).data
         assert [line.sku_id for line in cart.line_items] == ["sku-jacket-m"]
 
 
@@ -273,13 +273,13 @@ async def test_products_land_in_one_open_checkout_per_shopper_and_store() -> Non
         assert first == second
         session = await client.connect(HOST)
         checkout_id = first.rsplit("/", 1)[-1]
-        checkout = (await session.get_checkout(checkout_id)).data
+        checkout = (await session.checkouts.get(checkout_id)).data
         assert [line.sku_id for line in checkout.line_items] == [
             "sku-sneakers-42",
             "sku-jacket-m",
         ]
 
-        await session.cancel_checkout(checkout_id)
+        await session.checkouts.cancel(checkout_id)
         third = await strategy.checkout_url(target("sku-sneakers-42"))
         assert third != first
 

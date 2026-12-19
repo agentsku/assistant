@@ -136,18 +136,18 @@ class UCPCartStrategy(_BasketStrategy):
         self, session: MerchantSession, target: CheckoutTarget
     ) -> tuple[str, str | None]:
         """A new cart holding `target`."""
-        cart = (await session.create_cart(line_items=line_items((), target))).data
+        cart = (await session.carts.create(line_items=line_items((), target))).data
         return cart.id, cart.continue_url
 
     async def _add(
         self, session: MerchantSession, basket_id: str, target: CheckoutTarget
     ) -> tuple[str, str | None] | None:
         """The active cart with `target` added, or None when it is no longer active."""
-        cart = (await session.get_cart(basket_id)).data
+        cart = (await session.carts.get(basket_id)).data
         if cart.status != "active":
             return None
         updated = (
-            await session.update_cart(basket_id, line_items=line_items(cart.line_items, target))
+            await session.carts.update(basket_id, line_items=line_items(cart.line_items, target))
         ).data
         return updated.id, updated.continue_url
 
@@ -163,18 +163,18 @@ class UCPCheckoutStrategy(_BasketStrategy):
         self, session: MerchantSession, target: CheckoutTarget
     ) -> tuple[str, str | None]:
         """A new checkout session holding `target`."""
-        checkout = (await session.create_checkout(line_items=line_items((), target))).data
+        checkout = (await session.checkouts.create(line_items=line_items((), target))).data
         return checkout.id, checkout.continue_url
 
     async def _add(
         self, session: MerchantSession, basket_id: str, target: CheckoutTarget
     ) -> tuple[str, str | None] | None:
         """The open checkout with `target` added, or None once it is completed or canceled."""
-        checkout = (await session.get_checkout(basket_id)).data
+        checkout = (await session.checkouts.get(basket_id)).data
         if checkout.status not in OPEN_CHECKOUT:
             return None
         updated = (
-            await session.update_checkout(
+            await session.checkouts.update(
                 basket_id,
                 line_items=line_items(checkout.line_items, target),
                 version=checkout.version,

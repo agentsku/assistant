@@ -1,6 +1,6 @@
 {
 	"name": "@agentsku/widget",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"description": "AgentSKU Assistant widget: the one-line <script> embed for any UCP storefront, configured from the AgentSKU dashboard.",
 	"type": "module",
 	"packageManager": "pnpm@12.29.0",
