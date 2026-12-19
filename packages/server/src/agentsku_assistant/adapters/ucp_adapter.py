@@ -186,7 +186,7 @@ class UCPCatalogAdapter:
         try:
             with _span("ucp.search", store):
                 session = await self._client.connect(store)
-                response = await session.search_catalog(
+                response = await session.catalog.search(
                     text,
                     limit=min(query.limit * 2, 20) if query.size else query.limit,
                     context=context,
@@ -217,7 +217,7 @@ class UCPCatalogAdapter:
         try:
             with _span("ucp.lookup", store):
                 session = await self._client.connect(store)
-                response = await session.lookup_catalog_items(
+                response = await session.catalog.lookup(
                     [product_id], context=self._buyer_context(buyer)
                 )
         except UCPError as exc:

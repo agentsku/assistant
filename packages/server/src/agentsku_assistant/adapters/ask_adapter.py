@@ -62,7 +62,7 @@ class UCPAskAdapter:
             request["context"] = context
         try:
             session = await self._client.connect(store)
-            response = await session.ask(question, **request)
+            response = await session.business.ask(question, **request)
         except UCPError as exc:
             raise PortError(f"{store} ask failed: {exc}") from exc
         return to_answer(response.data)

@@ -8,6 +8,7 @@ work is done; only allowed origins get CORS headers back.
 
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import AsyncExitStack, asynccontextmanager
+from importlib import metadata
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
@@ -31,7 +32,7 @@ def create_app(factory: ContainerFactory) -> FastAPI:
 
     app = FastAPI(
         title="AgentSKU Assistant",
-        version="0.1.0",
+        version=metadata.version("agentsku-assistant"),
         lifespan=lifespan,
         docs_url=None,
         redoc_url=None,

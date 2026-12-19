@@ -74,12 +74,12 @@ class UCPCartAdapter:
             items = [{"item": {"id": vid}, "quantity": q} for vid, q in lines.items()]
             if not items:
                 if current is not None:
-                    await session.cancel_cart(current.id)
+                    await session.carts.cancel(current.id)
                 return None
             if current is None:
-                cart = (await session.create_cart(line_items=items)).data
+                cart = (await session.carts.create(line_items=items)).data
             else:
-                cart = (await session.update_cart(current.id, line_items=items)).data
+                cart = (await session.carts.update(current.id, line_items=items)).data
         except UCPError as exc:
             raise PortError(f"{store} cart failed: {exc}") from exc
         await self._cache.set(key, cart.id, keys.THREAD_TTL)
@@ -91,7 +91,7 @@ class UCPCartAdapter:
         if not isinstance(cart_id, str):
             return None
         try:
-            cart = (await session.get_cart(cart_id)).data
+            cart = (await session.carts.get(cart_id)).data
         except UCPError as exc:
             log.info("cart %s can't be read; starting another: %s", cart_id, exc)
             return None
